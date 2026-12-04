@@ -118,16 +118,7 @@ void CBallObject::Draw(void)
 //==================================================================================
 bool CBallObject::BallCollision(D3DXVECTOR3* pos, float fRadius)
 {
-	D3DXVECTOR3 DPos = m_pos;		// 自身の位置
-	D3DXVECTOR3 vecToPos = DPos - *pos;
-
-	if (D3DXVec3Length(&vecToPos) <= (double)m_fRadius + (double)fRadius)
-	{// 球判定・真
-		D3DXVECTOR3 p = *pos - DPos;
-		D3DXVec3Normalize(&p, &p);
-		*pos = DPos + (p * (m_fRadius + fRadius));
-		return true;
-	}
-
-	return false;
+	// 重なっていれば、自身の表面に接する位置までプレイヤーを押し出す
+	// 中心が完全に重なったときは真上へ押し出すので、位置が非数にならない
+	return PushOutSphere(pos, fRadius, m_pos, m_fRadius);
 }

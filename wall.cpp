@@ -133,7 +133,11 @@ void CWall::Update(void)
 	}
 #endif // DEBUG
 
-	//Collision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius());
+	// プレイヤーがいるときだけ、壁から押し出す
+	if (pPlayer != nullptr)
+	{
+		Collision(pPlayer->GetPPos(), pPlayer->GetRadius());
+	}
 
 }
 
@@ -147,161 +151,32 @@ void CWall::Draw(void)
 
 //==================================================================================
 // 当たり判定
+// 壁を厚み0の回転付き線分として扱い、どの角度の壁でも円を押し出す
 //==================================================================================
-bool CWall::Collision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fWidth)
+bool CWall::Collision(D3DXVECTOR3* pos, float fRadius)
 {
-	bool bInside = false;		// 内側にいるか
-
-	//--- 壁の角度で判定方向変更 ---//
-	if (m_rot.y == 0.0f || m_rot.y == D3DX_PI)
-	{// 平行壁
-		// 内外判定
-		if (pos->x - fWidth >= m_pos.x - m_fWidth &&
-			pos->x + fWidth <= m_pos.x + m_fWidth)
-		{
-			bInside = true;		// 内外判定が真
-		}
-
-		//- 壁の範囲内にいるとき -/
-		if (bInside == true)
-		{
-			// 正面向きの壁のめり込み判定
-			if (m_rot.y == 0.0f &&
-				pos->z + fWidth >= m_pos.z &&
-				posold.z + fWidth <= m_pos.z)
-			{
-				pos->z = posold.z;
-				return true;		// 壁の接触判定が真
-			}
-
-			// 後ろ向きの壁のめり込み判定
-			if (m_rot.y == D3DX_PI &&
-				pos->z - fWidth <= m_pos.z &&
-				posold.z - fWidth >= m_pos.z)
-			{
-				pos->z = posold.z;
-				return true;		// 壁の接触判定が真
-			}
-		}
-	}
-
-	if (m_rot.y == D3DX_PI * 0.5f || m_rot.y == D3DX_PI * -0.5f)
-	{// 垂直壁
-		// 内外判定
-		if (pos->z - fWidth >= m_pos.z - m_fWidth &&
-			pos->z + fWidth <= m_pos.z + m_fWidth)
-		{
-			bInside = true;		// 内外判定が真
-		}
-
-		//- 壁の範囲内にいるとき -/
-		if (bInside == true)
-		{
-			// 左向きの壁のめり込み判定
-			if (m_rot.y == D3DX_PI * 0.5f &&
-				pos->x + fWidth >= m_pos.x &&
-				posold.x + fWidth <= m_pos.x)
-			{
-				pos->x = posold.x;
-				return true;		// 壁の接触判定が真
-			}
-
-			// 右向きの壁のめり込み判定
-			if (m_rot.y == D3DX_PI * -0.5f &&
-				pos->x - fWidth <= m_pos.x &&
-				posold.x - fWidth >= m_pos.x)
-			{
-				pos->x = posold.x;
-				return true;		// 壁の接触判定が真
-			}
-		}
-	}
-
-	return false;
-}
-
-//==================================================================================
-// 当たり判定( 外積 )
-//==================================================================================
-bool CWall::CollisionCross(D3DXVECTOR3 *pos, D3DXVECTOR3 posold, float fWidth)
-{
-	bool check = false, checkold = false;
-	bool bChek = false, bcheckold = false;
-
-	D3DXVECTOR3 VecLine, VecToPos, VecMove, VecToPosOld;
-	D3DXVECTOR3 v0, v1;
-	float fRate, fAll, fIntersect;
-
-	VecMove = *pos - posold;
-	
-	v0.x = (m_pos.x - m_fWidth * cosf(-m_rot.y));
-	v0.y = 0.0f;
-	v0.z = (m_pos.z - m_fWidth * sinf(-m_rot.y));
-
-	v1.x = (m_pos.x + m_fWidth * cosf(-m_rot.y));
-	v1.y = 0.0f;
-	v1.z = (m_pos.z + m_fWidth * sinf(-m_rot.y));
-
-	VecLine = v1 - v0;					// 壁の両端
-
-	VecToPos.x = pos->x - v0.x;			// 壁の左端からpos
-	VecToPos.z = pos->z - v0.z;
-
-	VecToPosOld = posold - v0;
-
-	if ((VecLine.z * VecToPos.x) - (VecLine.x * VecToPos.z) < 0)
-	{//posが右にいる
-		check = true;
-
-	}
-	else
-	{//posが左にいる
-		check = false;
-
-	}
-
-	if ((VecLine.z * VecToPosOld.x) - (VecLine.x * VecToPosOld.z) > 0)
-	{//posoldが左にいる
-		checkold = true;
-
-	}
-	else
-	{//posoldが右にいる
-		checkold = false;
-
-	}
-
-	if (check == true && checkold == true)
-	{//範囲検証
-		fIntersect = (VecToPos.z * VecMove.x) - (VecToPos.x * VecMove.z);
-		fAll = (VecLine.z * VecMove.x) - (VecLine.x * VecMove.z);
-		fRate = fIntersect / fAll;
-
-		if (0.0f <= fRate && fRate <= 1.0f)
-		{
-			bChek = true;
-
-		}
-		else
-		{
-			bChek = false;
-
-		}
-	}
-
-	// 位置強制
-	if (bChek == true)
+	// 押し出す位置がなければ判定しない
+	if (pos == nullptr)
 	{
-		D3DXVECTOR3 vecHit = v0 + VecLine * fRate;
-		pos->x = vecHit.x;
-		pos->z = vecHit.z;
-
-		*pos += m_vecNor * 4.0f;
-		/*D3DXVECTOR3 p = *pos - m_pos;
-		D3DXVec3Normalize(&p, &p);
-		*pos = m_pos + (p);
-		return true;*/
+		return false;
 	}
 
-	return bChek;
+	// 壁の上下の端より外にいれば当たらない（壁は位置を中心に上下へ広がる）
+	if (pos->y + fRadius < m_pos.y - m_fHeight || pos->y - fRadius > m_pos.y + m_fHeight)
+	{
+		return false;
+	}
+
+	D3DXVECTOR3 push;	// 押し出し量
+
+	// 壁の幅方向を矩形のX、奥行きを0として、円を押し出す量を求める
+	if (!PushCircleOutOfRectXZ(m_pos, m_rot.y, m_fWidth, 0.0f, *pos, fRadius, &push))
+	{
+		return false;
+	}
+
+	// めり込んだ分だけ押し戻す
+	pos->x += push.x;
+	pos->z += push.z;
+	return true;
 }

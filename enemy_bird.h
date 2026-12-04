@@ -57,7 +57,7 @@ public:
 	void Search_UTurn(void);
 	void Search_Rotation(void);
 	void Search_Box(void);
-	bool Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos);
+	bool Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos, float fHitRange);
 	void PredationPlayer(CPlayer* pPlayer);
 	bool MotionRange(void);
 

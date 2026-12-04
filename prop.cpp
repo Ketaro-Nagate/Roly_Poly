@@ -585,16 +585,53 @@ void CProp::RestoreDeleteHighlights(void)
 }
 
 //==================================================================================
-// モデルが削除範囲に入っているか
+// 箱モデルが削除範囲に重なっているか
+// 範囲の大きさは赤い板（m_pDeletePreview）から取るので、描画と判定がずれない
 //==================================================================================
-bool CProp::IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, float halfDepth) const
+bool CProp::IsCubeInDeleteArea(CCubeObject* pCube) const
 {
-    const float areaHalfSize = 50.0f;
-    const float allowedX = areaHalfSize + fabsf(halfWidth);
-    const float allowedZ = areaHalfSize + fabsf(halfDepth);
+    // 削除範囲か箱がなければ何も選ばない
+    if (m_pDeletePreview == nullptr || m_pDeletePreview->IsDead() || pCube == nullptr) return false;
 
-    return fabsf(modelPos.x - m_PlacementPos.x) <= allowedX &&
-        fabsf(modelPos.z - m_PlacementPos.z) <= allowedZ;
+    const D3DXVECTOR3* pPos = pCube->GetPos();      // 箱の中心
+    const D3DXVECTOR3* pRot = pCube->GetRot();      // 箱の回転
+
+    // 位置か回転を持たない箱は選ばない
+    if (pPos == nullptr || pRot == nullptr) return false;
+
+    // 箱のサイズは中心から辺までの距離なので、そのまま半幅として渡す
+    const D3DXVECTOR2 size = pCube->GetSize();
+    return m_pDeletePreview->IntersectsRectXZ(*pPos, size.x, size.y, pRot->y);
+}
+
+//==================================================================================
+// 球モデルが削除範囲に重なっているか
+//==================================================================================
+bool CProp::IsBallInDeleteArea(CBallObject* pBall) const
+{
+    // 削除範囲か球がなければ何も選ばない
+    if (m_pDeletePreview == nullptr || m_pDeletePreview->IsDead() || pBall == nullptr) return false;
+
+    const D3DXVECTOR3* pPos = pBall->GetPos();      // 球の中心
+
+    // 位置を持たない球は選ばない
+    if (pPos == nullptr) return false;
+
+    float radius = 100.0f;
+    const int modelIndex = pBall->GetModelIdx();
+
+    // モデル番号が球の定義を指していれば、登録された半径を使う
+    if (modelIndex >= 0 && modelIndex < static_cast<int>(m_vModelInfo.size()) &&
+        m_vModelInfo[modelIndex].type == PROP_MODEL_INFO::MODEL_BALL)
+    {
+        radius = m_vModelInfo[modelIndex].size.x;
+    }
+
+    // 赤い板は厚み0で地面に寝かせてあるので、球の高さを板にそろえてXZだけで比べる
+    D3DXVECTOR3 posFlat = *pPos;
+    posFlat.y = m_pDeletePreview->GetPosition().y;
+
+    return m_pDeletePreview->IntersectsSphere(posFlat, radius);
 }
 
 //==================================================================================
@@ -619,7 +656,7 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
         m_pDeletePreview->SetPos(m_PlacementPos);
     }
 
-    // 100×100の範囲に重なっているモデルを半透明にする
+    // 削除範囲に重なっている箱オブジェクトを半透明にする
     for (size_t i = 0; i < m_vpCube.size(); ++i)
     {
         CCubeObject* pCube = m_vpCube[i];
@@ -627,15 +664,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
         // 空の要素と、破棄待ちのオブジェクトは無視する
         if (pCube == nullptr || pCube->IsDead()) continue;
 
-        const D3DXVECTOR3* pPos = pCube->GetPos();
-
-        // 位置を持たない箱オブジェクトは無視する
-        if (pPos == nullptr) continue;
-
-        const D3DXVECTOR2 size = pCube->GetSize();
-        const bool isOverlapping = IsInsideDeleteArea(*pPos, size.x, size.y);
-
-        pCube->SetAlpha(isOverlapping ? 0.45f : 1.0f);
+        // 重なっていれば半透明、そうでなければ不透明に戻す
+        pCube->SetAlpha(IsCubeInDeleteArea(pCube) ? 0.45f : 1.0f);
     }
 
     // 範囲に重なっている球オブジェクトを半透明にする
@@ -646,23 +676,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
         // 空の要素と、破棄待ちのオブジェクトは無視する
         if (pBall == nullptr || pBall->IsDead()) continue;
 
-        const D3DXVECTOR3* pPos = pBall->GetPos();
-
-        // 位置を持たない球オブジェクトは無視する
-        if (pPos == nullptr) continue;
-
-        float radius = 100.0f;
-        const int modelIndex = pBall->GetModelIdx();
-
-        // モデル番号が球の定義を指していれば、登録された半径を使う
-        if (modelIndex >= 0 && modelIndex < static_cast<int>(m_vModelInfo.size()) &&
-            m_vModelInfo[modelIndex].type == PROP_MODEL_INFO::MODEL_BALL)
-        {
-            radius = m_vModelInfo[modelIndex].size.x;
-        }
-
-        const bool isOverlapping = IsInsideDeleteArea(*pPos, radius, radius);
-        pBall->SetAlpha(isOverlapping ? 0.45f : 1.0f);
+        // 重なっていれば半透明、そうでなければ不透明に戻す
+        pBall->SetAlpha(IsBallInDeleteArea(pBall) ? 0.45f : 1.0f);
     }
 
     // Enterで半透明になっている箱オブジェクトをすべて削除する
@@ -686,15 +701,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
                 continue;
             }
 
-            const D3DXVECTOR3* pPos = pCube->GetPos();
-
-            // 位置を持たない箱オブジェクトは消さずにリストに残す
-            if (pPos == nullptr) continue;
-
-            const D3DXVECTOR2 size = pCube->GetSize();
-
-            // 削除範囲に重なっている箱オブジェクトを解放する
-            if (IsInsideDeleteArea(*pPos, size.x, size.y))
+            // 半透明表示と同じ判定で、削除範囲に重なっている箱オブジェクトを解放する
+            if (IsCubeInDeleteArea(pCube))
             {
                 pCube->Uninit();
                 m_vpCube.erase(m_vpCube.begin() + i);
@@ -723,23 +731,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
                 continue;
             }
 
-            const D3DXVECTOR3* pPos = pBall->GetPos();
-
-            // 位置を持たない球オブジェクトは消さずにリストに残す
-            if (pPos == nullptr) continue;
-
-            float radius = 100.0f;
-            const int modelIndex = pBall->GetModelIdx();
-
-            // モデル番号が球の定義を指していれば、登録された半径を使う
-            if (modelIndex >= 0 && modelIndex < static_cast<int>(m_vModelInfo.size()) &&
-                m_vModelInfo[modelIndex].type == PROP_MODEL_INFO::MODEL_BALL)
-            {
-                radius = m_vModelInfo[modelIndex].size.x;
-            }
-
-            // 削除範囲に重なっている球オブジェクトを解放する
-            if (IsInsideDeleteArea(*pPos, radius, radius))
+            // 半透明表示と同じ判定で、削除範囲に重なっている球オブジェクトを解放する
+            if (IsBallInDeleteArea(pBall))
             {
                 pBall->Uninit();
                 m_vpBall.erase(m_vpBall.begin() + i);

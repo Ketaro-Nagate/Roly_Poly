@@ -27,7 +27,13 @@ public:
 	void Update(void);
 	void Draw(void);
 
-	bool IntersectsSphere(const D3DXVECTOR3 center, const float fRadius);	// 球との交差判定
+	bool IntersectsSphere(const D3DXVECTOR3 center, const float fRadius, D3DXVECTOR3* pPush = nullptr);		// 球との交差判定（押し出し量も求められる）
+	bool IntersectsRectXZ(const D3DXVECTOR3 center, const float fHalfX, const float fHalfZ, const float fRotY);	// XZ平面の回転付き矩形との交差判定
+
+	D3DXVECTOR3 GetHitSize(void) { return m_sizeHit; }
+
+private:
+	D3DXVECTOR3 m_sizeHit;		// 当たり判定の大きさ（描画は厚み0の板）
 };
 
 #endif // !_COBJECT3D_HIT_H_

@@ -15,6 +15,11 @@
 #include "particle.h"
 
 //**********************************************************************************
+// 前方宣言
+//**********************************************************************************
+struct RECT_CORNER_LINK;
+
+//**********************************************************************************
 // クラス定義
 //**********************************************************************************
 class CCubeObject :public CObjectX
@@ -29,7 +34,8 @@ public:
 	void Uninit(void);
 	void Update(void);
 	void Draw(void);
-	bool CubeCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRange, float fRadius);
+	bool CubeCollision(D3DXVECTOR3* pos, float fRadius);
+	bool ContainsPointXZ(const D3DXVECTOR3 pos, const float fMargin);		// XZ平面で点が箱の中にあるか
 
 	D3DXVECTOR3* GetPos(void) { return &m_pos; }
 	D3DXVECTOR3* GetRot(void) { return &m_rot; }
@@ -40,6 +46,8 @@ public:
     D3DXVECTOR2 GetSize(void) const { return m_size; }
 
 private:
+	void GetCornerLink(RECT_CORNER_LINK* pLink, const float fRadius);		// 4つの角が隣の箱で隠れているか調べる
+
 	D3DXVECTOR3 m_pos;		// 位置
 	D3DXVECTOR3 m_rot;		// 角度
 	D3DXVECTOR3 m_move;		// 移動量

@@ -66,6 +66,7 @@ public:
 
 	bool GetSetMode(void) { return m_bDebugPlacement; }
 	D3DXVECTOR3* GetPreviewPos(void) { return &m_PlacementPos; }
+	const std::vector<CCubeObject*>& GetCubeList(void) const { return m_vpCube; }	// 配置した箱オブジェクトの一覧
 
 private:
 	void ReleasePlacementPreview(void);			// 配置プレビューの破棄
@@ -73,7 +74,8 @@ private:
 	void ReleaseDeletePreview(void);			// 削除範囲プレビューの破棄
 	void RestoreDeleteHighlights(void);			// 半透明にしたモデルを元に戻す
 	bool UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey);	// 範囲削除モードの更新
-	bool IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, float halfDepth) const;	// 削除範囲に入っているか
+	bool IsCubeInDeleteArea(CCubeObject* pCube) const;	// 箱モデルが削除範囲に重なっているか
+	bool IsBallInDeleteArea(CBallObject* pBall) const;	// 球モデルが削除範囲に重なっているか
 	bool CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot);	// モデル番号を指定して生成
 
 	CObjectX* m_pObjectX[MAX_MODEL_SET];			// 生成されたモデルへのポインタ

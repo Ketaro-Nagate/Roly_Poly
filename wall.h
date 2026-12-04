@@ -28,8 +28,7 @@ public:
 	void Update(void);
 	void Draw(void);
 
-	bool Collision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fWidth);
-	bool CollisionCross(D3DXVECTOR3 *pos, D3DXVECTOR3 posold, float fWidth);
+	bool Collision(D3DXVECTOR3* pos, float fRadius);
 
     void SetTexIdx(int value) { m_nTexIdx = value; }
     int GetTexIdx(void) const { return m_nTexIdx; }

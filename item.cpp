@@ -192,13 +192,12 @@ void CItem::Draw(void)
 //==================================================================================
 bool CItem::BallCollision(D3DXVECTOR3* pos, float fRadius)
 {
-	D3DXVECTOR3 DPos = m_pos;		// 自身の位置
-	D3DXVECTOR3 vecToPos = DPos - *pos;
-
-	if (D3DXVec3Length(&vecToPos) <= (double)m_fRadius + (double)fRadius)
-	{// 球判定・真
-		return true;
+	// 位置がなければ取得判定をしない
+	if (pos == nullptr)
+	{
+		return false;
 	}
 
-	return false;
+	// 自身とプレイヤーの球が重なっていれば取得
+	return IntersectSphere(m_pos, m_fRadius, *pos, fRadius);
 }

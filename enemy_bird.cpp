@@ -147,8 +147,8 @@ void CEnemyBird::Update(void)
 		// 角度同機
 		m_pBird->GetRotation()->y = GetRotation()->y;
 
-		// プレイヤーとの当たり判定
-		if (Collision(pPlayer->GetPPos(), pPlayer->GetRadius(), GetPosition()))
+		// プレイヤーが攻撃の範囲に入ったか判定する
+		if (pPlayer != nullptr && Collision(pPlayer->GetPPos(), pPlayer->GetRadius(), GetPosition(), m_fHitRange))
 		{
 			// 当たったとき、捕食モードへ
 			m_state = STATE_PREDATION;
@@ -314,18 +314,16 @@ void CEnemyBird::Search_Box(void)
 //==================================================================================
 // 当たり判定
 //==================================================================================
-bool CEnemyBird::Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos)
+bool CEnemyBird::Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos, float fHitRange)
 {
-	// 自分とHit対象のベクトル
-	D3DXVECTOR3 vecToPos = *EPos - *Ppos;
-
-	// 球判定
-	if (D3DXVec3Length(&vecToPos) <= (double)m_fHitRange + (double)fPRadius)
+	// 位置がなければ判定しない
+	if (Ppos == nullptr || EPos == nullptr)
 	{
-		return true;
+		return false;
 	}
 
-	return false;
+	// 自分の範囲とプレイヤーの球が重なっていれば当たり
+	return IntersectSphere(*EPos, fHitRange, *Ppos, fPRadius);
 }
 
 //==================================================================================
@@ -333,6 +331,12 @@ bool CEnemyBird::Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos)
 //==================================================================================
 void CEnemyBird::PredationPlayer(CPlayer* pPlayer)
 {
+	// 追いかける相手がいなければ何もしない
+	if (pPlayer == nullptr)
+	{
+		return;
+	}
+
 	// モデルの位置ポインタを取得
 	D3DXVECTOR3* pBirdPos = m_pBird->GetPosition();
 	D3DXVECTOR3* pBirdRot = m_pBird->GetRotation();
@@ -342,10 +346,11 @@ void CEnemyBird::PredationPlayer(CPlayer* pPlayer)
 	float fPRadius = pPlayer->GetRadius();				// プレイヤーの半径
 
 	//===== 自身のモデルとプレイヤーの当たり判定を行う =====//
-	// 近距離で当たれるようにする
-	m_fHitRange = 10.0f;
+	// 近距離で当たれるよう、捕まえる判定だけ範囲を狭める（探索用の m_fHitRange は書き換えない）
+	const float fCatchRange = 10.0f;
 
-	if (Collision(pPlayerPos, fPRadius, pBirdPos) == false)
+	// プレイヤーに届いていなければ追いかける
+	if (Collision(pPlayerPos, fPRadius, pBirdPos, fCatchRange) == false)
 	{// *非接触*
 		// プレイヤーに向く
 		D3DXVECTOR3 EtoP = *pPlayerPos - *pBirdPos;			// 自身からプレイヤーへのベクトル
