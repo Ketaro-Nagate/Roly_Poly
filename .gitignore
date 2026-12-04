@@ -18,3 +18,11 @@ x64/
 *.ilk
 *.obj
 *.tlog/
+
+# Local backups
+backups/
+
+# Visual Studio workspace and Windows folder metadata
+.vs/
+**/desktop.ini
+**/Thumbs.db
