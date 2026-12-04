@@ -1,0 +1,341 @@
+//==================================================================================
+//
+//  レンダリング処理 [renderer.cpp]
+//  Author : NAGATE
+//
+//==================================================================================
+
+//**********************************************************************************
+// インクルードファイル
+//**********************************************************************************
+#include "renderer.h"
+#include "object2D.h"
+#include "DebugProc.h"
+#include "manager.h"
+#include "renderer.h"
+
+//**********************************************************************************
+// 
+//**********************************************************************************
+
+//**********************************************************************************
+//グローバル変数
+//**********************************************************************************
+
+//==================================================================================
+// コンストラクタ
+//==================================================================================
+CRenderer::CRenderer()
+{
+	m_pD3D = NULL;
+	m_pD3DDevice = NULL;
+	m_bGameStop = false;
+}
+
+//==================================================================================
+// デストラクタ
+//==================================================================================
+CRenderer::~CRenderer()
+{
+
+}
+
+//==================================================================================
+// 初期化処理
+//==================================================================================
+HRESULT CRenderer::Init(HWND hWnd, BOOL bWindow)
+{
+	D3DDISPLAYMODE d3ddm;			//ディスプレイモード
+	D3DPRESENT_PARAMETERS d3dpp;	//プレゼンテーションパラメータ
+
+	//Direct3Dオブジェクト
+	m_pD3D = Direct3DCreate9(D3D_SDK_VERSION);
+	if (m_pD3D == NULL)
+	{
+		return E_FAIL;
+	}
+
+	//現在のディスプレイモードを取得
+	if (FAILED(m_pD3D->GetAdapterDisplayMode(D3DADAPTER_DEFAULT, &d3ddm)))
+	{
+		return E_FAIL;
+	}
+	//デバイスのプレゼンテーションパラメータの設定
+	ZeroMemory(&d3dpp, sizeof(d3dpp));							//パラメータのゼロクリア
+	d3dpp.BackBufferWidth = SCREEN_WIDTH;						//ゲーム画面サイズ(幅)
+	d3dpp.BackBufferHeight = SCREEN_HEIGHT;						//ゲーム画面サイズ(高さ)
+	d3dpp.BackBufferFormat = d3ddm.Format;						//バックバッファの形式
+	d3dpp.BackBufferCount = 1;									//バックバッファの数
+	d3dpp.SwapEffect = D3DSWAPEFFECT_DISCARD;					//ダブルバッファの切り替え(映像信号に同期)
+	d3dpp.EnableAutoDepthStencil = TRUE;						//デプスバッファとステンシルバッファを作成
+	d3dpp.AutoDepthStencilFormat = D3DFMT_D16;					//デプスバッファとして16bitを使う
+	d3dpp.Windowed = bWindow;									//ウィンドモード
+	d3dpp.FullScreen_RefreshRateInHz = D3DPRESENT_RATE_DEFAULT;	//リフレッシュレート
+	d3dpp.PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;	//インターバル
+
+	//Direct3Dデバイスの生成
+	if (FAILED(m_pD3D->CreateDevice(
+		D3DADAPTER_DEFAULT,
+		D3DDEVTYPE_HAL,
+		hWnd,
+		D3DCREATE_HARDWARE_VERTEXPROCESSING,
+		&d3dpp,
+		&m_pD3DDevice)))
+	{
+		if (FAILED(m_pD3D->CreateDevice(
+			D3DADAPTER_DEFAULT,
+			D3DDEVTYPE_HAL,
+			hWnd,
+			D3DCREATE_SOFTWARE_VERTEXPROCESSING,
+			&d3dpp,
+			&m_pD3DDevice)))
+		{
+			if (FAILED(m_pD3D->CreateDevice(
+				D3DADAPTER_DEFAULT,
+				D3DDEVTYPE_REF,
+				hWnd,
+				D3DCREATE_SOFTWARE_VERTEXPROCESSING,
+				&d3dpp,
+				&m_pD3DDevice)))
+			{
+				return E_FAIL;
+			}
+		}
+
+	}
+
+	//レンダーステートの設定
+	m_pD3DDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+	m_pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	m_pD3DDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+	m_pD3DDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+
+	//サンプラーステートの設定
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+
+	//テクスチャステージステートの設定
+	m_pD3DDevice->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+	m_pD3DDevice->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+	m_pD3DDevice->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_CURRENT);
+
+	LPDIRECT3DSURFACE9 pRenderDef, pZBuffDef;
+
+	// レンダリングターゲット用テクスチャの設定
+	m_pD3DDevice->CreateTexture(
+		SCREEN_WIDTH,
+		SCREEN_HEIGHT,
+		1,
+		D3DUSAGE_RENDERTARGET,
+		D3DFMT_A8R8G8B8,
+		D3DPOOL_DEFAULT,
+		&m_pTextureMT,
+		NULL);
+
+	// テクスチャレンダリング用インターフェースの作成
+	m_pTextureMT->GetSurfaceLevel(0, &m_pRenderMT);
+
+	// テクスチャレンダリング用Zバッファ生成
+	m_pD3DDevice->CreateDepthStencilSurface(
+		SCREEN_WIDTH,
+		SCREEN_HEIGHT,
+		D3DFMT_D16,
+		D3DMULTISAMPLE_NONE,
+		0,
+		true,
+		&m_pZBuffMT,
+		NULL);
+
+	// レンダリングターゲット取得
+	m_pD3DDevice->GetRenderTarget(0, &pRenderDef);
+
+	// Zバッファ取得
+	m_pD3DDevice->GetDepthStencilSurface(&pZBuffDef);
+
+	// レンダリングテクスチャを生成したテクスチャに設定
+	m_pD3DDevice->SetRenderTarget(0, m_pRenderMT);
+
+	// ZBuffを生成したバッファに設定
+	m_pD3DDevice->SetDepthStencilSurface(m_pZBuffMT);
+
+	// レンダリングターゲット用テクスチャをクリア
+	m_pD3DDevice->Clear(0, NULL, (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER), D3DCOLOR_RGBA(0, 0, 0, 0), 1.0f, 0);
+
+	// レンダリングテクスチャを元に戻す
+	m_pD3DDevice->SetRenderTarget(0, pRenderDef);
+
+	// ZBuffを元に戻す
+	m_pD3DDevice->SetDepthStencilSurface(pZBuffDef);
+
+	// テクスチャレンダリング用ビューポートの設定
+	m_viewportMT.X = 0;
+	m_viewportMT.Y = 0;
+	m_viewportMT.Width = SCREEN_WIDTH;
+	m_viewportMT.Height = SCREEN_HEIGHT;
+	m_viewportMT.MinZ = 0.0f;
+	m_viewportMT.MaxZ = 1.0f;
+
+	return S_OK;
+}
+
+//==================================================================================
+// 終了処理
+//==================================================================================
+void CRenderer::Uninit(void)
+{
+	//Direct3Dデバイスの破棄
+	if (m_pD3DDevice != NULL)
+	{
+		m_pD3DDevice->Release();
+		m_pD3DDevice = NULL;
+	}
+
+	//3Dオブジェクトの破棄
+	if (m_pD3D != NULL)
+	{
+		m_pD3D->Release();
+		m_pD3D = NULL;
+	}
+
+	// 全オブジェクトの終了処理
+	CObject::ReleaseAll();
+}
+
+//==================================================================================
+// 更新処理
+//==================================================================================
+void CRenderer::Update(void)
+{
+	// オブジェクトの更新
+	CObject::UpdateAll();
+}
+
+//==================================================================================
+// 描画処理
+//==================================================================================
+void CRenderer::Draw(void)
+{
+	//画面クリア(バックバッファとＺバッファのクリア)
+	m_pD3DDevice->Clear(0, NULL, (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER), D3DCOLOR_RGBA(173, 216, 230, 255), 1.0f, 0);
+		CManager* pManager = CManager::GetManager();
+		CDebugProc* pDebugProc = pManager->GetDebugProc();
+		LPDIRECT3DDEVICE9 pDevice = GetDevice();
+
+	//描画開始
+	if (SUCCEEDED(m_pD3DDevice->BeginScene()))
+	{//描画開始が成功
+
+		//--- レンダリングテクスチャ ---//
+		LPDIRECT3DSURFACE9 pRenderDef, pZBuffDef;
+		D3DVIEWPORT9 viewportDef;
+		D3DXMATRIX mtxViewDef, mtxProjectionDef;
+		CCamera* pCamera = pManager->GetCamera();
+
+		pDevice->GetRenderTarget(0, &pRenderDef);
+		pDevice->GetDepthStencilSurface(&pZBuffDef);
+		pDevice->GetViewport(&viewportDef);
+		pDevice->GetTransform(D3DTS_VIEW, &mtxViewDef);
+		pDevice->GetTransform(D3DTS_PROJECTION, &mtxProjectionDef);
+
+		ChangeTarget(
+			pCamera->GetPosV(),
+			pCamera->GetPosR(),
+			pCamera->GetVecU());
+
+		pDevice->Clear(0, NULL, (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER), D3DCOLOR_RGBA(0, 0, 0, 0), 1.0f, 0);
+
+		// レンダリングテクスチャを元に戻す
+		pDevice->SetRenderTarget(0, pRenderDef);
+
+		// ZBuffを元に戻す
+		pDevice->SetDepthStencilSurface(pZBuffDef);
+
+	// GetRenderTarget / GetDepthStencilSurface で取得したCOM参照を返す
+	if (pRenderDef != nullptr)
+	{
+		 pRenderDef->Release();
+	}
+	if (pZBuffDef != nullptr)
+	{
+		 pZBuffDef->Release();
+	}
+
+		// ポリゴン描画
+		CObject::DrawAll();
+
+		// デバック表示描画
+		pDebugProc->Draw();
+
+		//描画終了
+		m_pD3DDevice->EndScene();
+	}
+
+	//バックバッファとフロントバッファの入れ替え
+	m_pD3DDevice->Present(NULL, NULL, NULL, NULL);
+}
+
+//==================================================================================
+// デバイスの取得
+//==================================================================================
+LPDIRECT3DDEVICE9 CRenderer::GetDevice(void)
+{
+	return m_pD3DDevice;
+}
+
+//==================================================================================
+// レンダリングターゲットの設定
+//==================================================================================
+void CRenderer::ChangeTarget(D3DXVECTOR3 posV, D3DXVECTOR3 posR, D3DXVECTOR3 vecU)
+{
+	CManager* pManager = CManager::GetManager();
+	CCamera* pCamera = pManager->GetCamera();
+	D3DXMATRIX mtxview, mtxProjection;
+	float fAspect;
+
+	// レンダリングターゲットを生成したテクスチャに設定
+	m_pD3DDevice->SetRenderTarget(0, m_pRenderMT);
+
+	m_pD3DDevice->SetDepthStencilSurface(m_pZBuffMT);
+
+	m_pD3DDevice->SetViewport(&m_viewportMT);
+
+	//ビューマトリックスの初期化
+	D3DXMatrixIdentity(&mtxview);
+
+	D3DXVECTOR3 LposV = pCamera->GetPosV();
+	D3DXVECTOR3 LposR = pCamera->GetPosR();
+	D3DXVECTOR3 LvecU = pCamera->GetVecU();
+
+	//ビューマトリックスの作成
+	D3DXMatrixLookAtLH(&mtxview,
+		&LposV,
+		&LposR,
+		&LvecU);
+
+	//ビューマトリックスの設定
+	m_pD3DDevice->SetTransform(D3DTS_VIEW, &mtxview);
+
+	//プロジェクションマトリックスの初期化
+	D3DXMatrixIdentity(&mtxProjection);
+
+	//プロジェクションマトリックスを作成
+	fAspect = (float)m_viewportMT.Width / (float)m_viewportMT.Height;
+	D3DXMatrixPerspectiveFovLH(&mtxProjection,
+		D3DXToRadian(45.0f),							//視野角
+		fAspect,										//アスペクト比
+		10.0f,											//Z値の最小値
+		10000.0f);										//Z値の最大値
+
+	//プロジェクションマトリックスの設定
+	m_pD3DDevice->SetTransform(D3DTS_PROJECTION, &mtxProjection);
+}
+
+//==================================================================================
+// ゲームの更新停止
+//==================================================================================
+void CRenderer::GameStop(void)
+{
+	m_bGameStop ^= true;
+}
