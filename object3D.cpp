@@ -68,6 +68,9 @@ void CObject3D::SetColor(const D3DXCOLOR col)
 	m_pVtxBuff->Unlock();
 }
 
+//==================================================================================
+// 生成
+//==================================================================================
 CObject3D* CObject3D::Create(const D3DXVECTOR3 pos, const D3DXVECTOR3 size, const LPDIRECT3DTEXTURE9 pTexture, const float fTexSplit)
 {
 	// オブジェクト3Dの作成

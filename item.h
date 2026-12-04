@@ -49,7 +49,7 @@ private:
 	float m_fmodelsize;		// モデルのサイズ割合
 	bool m_bTimeup;			// 時間切れによる消滅
 
-	CParticle* m_pParticle;
+	CParticle* m_pParticle;			// 取得時のパーティクル
 };
 
 #endif // !_ITEM_H_

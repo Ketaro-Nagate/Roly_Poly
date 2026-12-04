@@ -39,7 +39,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hInstancePrev, LPSTR lpCmdLine
 {
 	//--- ローカル変数宣言 ---//
 	CManager* pManager = NULL;				// マネージャインスタンスへのポインタ
-	int g_nCountFPS = 0;			// FPSへのカウンタ
+	int nCountFPS = 0;				// FPSへのカウンタ
 
 #ifdef _DEBUG
 	_CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF | _CRTDBG_LEAK_CHECK_DF | _CRTDBG_CHECK_ALWAYS_DF);			// メモリリーク検知用のフラグ
@@ -92,14 +92,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hInstancePrev, LPSTR lpCmdLine
 		hInstance,
 		NULL);
 
-	// レンダラーのインスタンスを生成
+	// マネージャーのインスタンスを取得
 	pManager = CManager::GetManager();
 
 	//初期化処理
 	if (FAILED(pManager->Init(hInstance, hWnd, TRUE)))
 	{//初期化処理に失敗した場合
-		if (pManager != nullptr)
-			delete pManager;
+		// マネージャーは静的インスタンスなのでdeleteせず、終了処理だけ行う
+		pManager->Uninit();
+		UnregisterClass(CLASS_NAME, wcex.hInstance);
 		return -1;
 	}
 
@@ -141,7 +142,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hInstancePrev, LPSTR lpCmdLine
 
 			if ((dwCurrentTime - dwFPSLastTime) >= 500)
 			{//0.5s経過
-				g_nCountFPS = (dwFrameCount * 1000) / (dwCurrentTime - dwFPSLastTime);
+				nCountFPS = (dwFrameCount * 1000) / (dwCurrentTime - dwFPSLastTime);
 				dwFPSLastTime = dwCurrentTime;	//FPSを計測した時刻を保存
 				dwFrameCount = 0;				//フレームカウントをクリア
 			}

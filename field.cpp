@@ -95,7 +95,7 @@ void CField::Update(void)
 	CObject3D::Update();
 
 	// ƒvƒŒƒCƒ„[‚Æ‚Ì“–‚½‚è”»’è
-	if (Collision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius()))
+	if (pPlayer != nullptr && Collision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius()))
 	{
 		pPlayer->ResetJumpCount();
 	}

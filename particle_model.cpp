@@ -125,6 +125,7 @@ void CModelParticle::Update()
 	CManager* pManager = CManager::GetManager();
 	CInputKeyboard* pKey = pManager->GetInputKeyboard();
 
+	// 上下キーで生成するモデルを切り替える
 	if (pKey->GetTrigger(DIK_UP))
 	{
 		if (m_nModelIdx != 1)
@@ -148,19 +149,21 @@ void CModelParticle::Update()
 		}
 	}
 
-	char* pcFile = nullptr;
+	//============= 生成するモデルのファイル名 ==============//
+	// ブロック内の配列を指すとブロックを抜けた時点で無効になるため、文字列リテラルを直接指す
+	const char* pcFile = nullptr;
 
+	// 選択中の番号に対応するモデルファイルを決める
 	if (m_nModelIdx == 0)
 	{
-		char acFileName[64] = "data\\MODEL\\spikeball000.x";
-		pcFile = acFileName;
+		pcFile = "data\\MODEL\\spikeball000.x";
 	}
-	else if(m_nModelIdx == 1)
+	else if (m_nModelIdx == 1)
 	{
-		char acFileName[64] = "data\\MODEL\\head000.x";
-		pcFile = acFileName;
+		pcFile = "data\\MODEL\\head000.x";
 	}
 
+	//============= モデルエフェクトの生成 ==============//
 	CModelEffect* pEffect = CModelEffect::Create(*m_ppos, NULL_D3DXVECTOR3, RandomMove, RandomMove * 0.01f, m_nEffectlife, pcFile);
 	m_vpEffect.emplace_back(pEffect);
 	pEffect = CModelEffect::Create(*m_ppos, NULL_D3DXVECTOR3, RandomMove, RandomMove * 0.01f, m_nEffectlife, pcFile);

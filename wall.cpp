@@ -85,11 +85,14 @@ void CWall::Update(void)
 {
 	CObject3D::Update();
 
+	// マネージャーから必要な情報を取得
 	CManager* pManager = CManager::GetManager();
 	CScene* pScene = pManager->GetScene();
 	CPlayer* pPlayer = pScene->GetPlayer();
 	CInputKeyboard *pKey = pManager->GetInputKeyboard();
 
+	// 1・2キーで壁を回転させ、法線を計算し直す(デバッグ用)
+	// ※ VisualStudioでは DEBUG ではなく _DEBUG が定義されるため、現状このブロックはコンパイルされない
 #ifdef DEBUG
 	if (pKey->GetPress(DIK_1))
 	{

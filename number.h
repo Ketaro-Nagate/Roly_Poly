@@ -4,8 +4,8 @@
 //  Author : NAGATE
 //
 //==================================================================================
-#ifndef _NUMBER_H
-#define _NUMBER_H
+#ifndef _NUMBER_H_
+#define _NUMBER_H_
 
 //**********************************************************************************
 // インクルードファイル
@@ -39,8 +39,8 @@ private:
 	static LPDIRECT3DTEXTURE9 m_pTexture;			// テクスチャのポインタ
 	LPDIRECT3DVERTEXBUFFER9 m_pVtxBuff;				// バッファへのポインタ
 	int m_nNumber;									// 表示する数値
-	D3DXCOLOR m_col;
+	D3DXCOLOR m_col;								// 色
 
 };
 
-#endif // !_NUMBER_H
+#endif // !_NUMBER_H_

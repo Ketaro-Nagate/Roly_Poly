@@ -37,7 +37,7 @@
 //==================================================================================
 // コンストラクタ
 //==================================================================================
-CObject2D::CObject2D(int nPrioryty):CObject(nPrioryty)
+CObject2D::CObject2D(int nPriority):CObject(nPriority)
 {
 	m_pTexture = NULL;
 	m_pVtxBuff = NULL;
@@ -104,7 +104,7 @@ HRESULT CObject2D::Init(void)
 	pVtx[2].pos = D3DXVECTOR3(m_pos.x - POLYGON_SIZEX, m_pos.y + POLYGON_SIZEY, 0.0f);
 	pVtx[3].pos = D3DXVECTOR3(m_pos.x + POLYGON_SIZEX, m_pos.y + POLYGON_SIZEY, 0.0f);
 
-	fPolygonSize = D3DXVECTOR2(POLYGON_SIZEX, POLYGON_SIZEY);
+	m_polygonSize = D3DXVECTOR2(POLYGON_SIZEX, POLYGON_SIZEY);
 
 	//rhwの設定
 	pVtx[0].rhw = 1.0f;
@@ -160,7 +160,7 @@ HRESULT CObject2D::Init(D3DXVECTOR3 pos,float fWidth, float fHeight)
 	m_pos = pos;
 
 	//頂点座標の設定
-	fPolygonSize = D3DXVECTOR2(fWidth, fHeight);
+	m_polygonSize = D3DXVECTOR2(fWidth, fHeight);
 	pVtx[0].pos = D3DXVECTOR3(m_pos.x - fWidth * 0.5f, m_pos.y - fHeight * 0.5f, 0.0f);
 	pVtx[1].pos = D3DXVECTOR3(m_pos.x + fWidth * 0.5f, m_pos.y - fHeight * 0.5f, 0.0f);
 	pVtx[2].pos = D3DXVECTOR3(m_pos.x - fWidth * 0.5f, m_pos.y + fHeight * 0.5f, 0.0f);
@@ -261,10 +261,10 @@ void CObject2D::SetPos(const D3DXVECTOR3 pos)
 	m_pVtxBuff->Lock(0, 0, (void**)&pVtx, 0);
 
 	//頂点座標の設定
-	pVtx[0].pos = D3DXVECTOR3(m_pos.x - fPolygonSize.x, m_pos.y - fPolygonSize.y, 0.0f);
-	pVtx[1].pos = D3DXVECTOR3(m_pos.x + fPolygonSize.x, m_pos.y - fPolygonSize.y, 0.0f);
-	pVtx[2].pos = D3DXVECTOR3(m_pos.x - fPolygonSize.x, m_pos.y + fPolygonSize.y, 0.0f);
-	pVtx[3].pos = D3DXVECTOR3(m_pos.x + fPolygonSize.x, m_pos.y + fPolygonSize.y, 0.0f);
+	pVtx[0].pos = D3DXVECTOR3(m_pos.x - m_polygonSize.x, m_pos.y - m_polygonSize.y, 0.0f);
+	pVtx[1].pos = D3DXVECTOR3(m_pos.x + m_polygonSize.x, m_pos.y - m_polygonSize.y, 0.0f);
+	pVtx[2].pos = D3DXVECTOR3(m_pos.x - m_polygonSize.x, m_pos.y + m_polygonSize.y, 0.0f);
+	pVtx[3].pos = D3DXVECTOR3(m_pos.x + m_polygonSize.x, m_pos.y + m_polygonSize.y, 0.0f);
 
 	//頂点バッファをアンロックする
 	m_pVtxBuff->Unlock();

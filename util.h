@@ -4,6 +4,8 @@
 //  Author : NAGATE
 //
 //==================================================================================
+#ifndef _UTIL_H_
+#define _UTIL_H_
 
 //**********************************************************************************
 // インクルードファイル
@@ -23,3 +25,5 @@ float VectorSize(D3DXVECTOR3 vec);
 D3DXVECTOR3 VectorNormalize(D3DXVECTOR3 vec);
 D3DXVECTOR3 CrossProduct(D3DXVECTOR3 vectorA, D3DXVECTOR3 vectorB);
 D3DXVECTOR3 Random3D(int Min, int Max);
+
+#endif // !_UTIL_H_

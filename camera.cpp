@@ -32,8 +32,8 @@
 #define CAM_MOVE_SPEED (4.0f)				// カメラの移動速度
 #define CAM_FOLLOW_SPEED (0.4f)				// カメラ追従の減速係数	
 #define POSR_Y			(50.0f)				// プレイヤーより少し上に
-#define PR_DISTANCE		(500.0f)			// 視点・注視点の距離
-#define PR_DISTANCE		(300.0f)			// プレイヤーと注視点の距離
+#define PR_DISTANCE		(300.0f)			// 視点・注視点の距離
+#define PLAYER_POSR_DISTANCE	(300.0f)	// プレイヤーと注視点の距離
 
 #define START_ROTX		(0.3f)				// 開始時のカメラの角度.x
 #define MAX_UP_ROTX		(1.0f)				// 角度.xの最大値
@@ -46,9 +46,18 @@
 //==================================================================================
 CCamera::CCamera()
 {
+	m_posV = NULL_D3DXVECTOR3;
+	m_posVDest = NULL_D3DXVECTOR3;
 	m_posR = NULL_D3DXVECTOR3;
 	m_posRDest = NULL_D3DXVECTOR3;
+	m_vecU = D3DXVECTOR3(0.0f, 1.0f, 0.0f);
 	m_rot = NULL_D3DXVECTOR3;
+	m_rotDest = NULL_D3DXVECTOR3;
+	D3DXMatrixIdentity(&m_mtxProjection);
+	D3DXMatrixIdentity(&m_mtxView);
+	m_PRDistance = PR_DISTANCE;
+	m_fPTRot = 0.0f;
+	m_fOffset = CAM_OFSET;
 
 	m_bControl = false;
 }
@@ -86,7 +95,7 @@ void CCamera::Init(void)
 	m_rotDest = NULL_D3DXVECTOR3;
 
 	m_vecU = D3DXVECTOR3(0.0f, 1.0f, 0.0f);		//上方向ベクトル
-	m_fofset = CAM_OFSET;
+	m_fOffset = CAM_OFSET;
 }
 
 //==================================================================================
@@ -107,7 +116,7 @@ void CCamera::Update(void)
 	CScene* pScene = pManager->GetScene();
 	CDebugProc *pDebugProc = pManager->GetDebugProc();
 
-	CPlayer *pPlayer = pScene->GetPlayer();		// プレイヤーを取得
+	CPlayer *pPlayer = (pScene != nullptr) ? pScene->GetPlayer() : nullptr;		// プレイヤーを取得
 
 	if (pPlayer != nullptr)
 	{
@@ -138,10 +147,11 @@ void CCamera::Update(void)
 		}
 		else	// カメラ操作モード
 		{
-			CProp* pProp = static_cast<CGame*>(pManager->GetScene())->GetPropA();
+			CGame* pGame = dynamic_cast<CGame*>(pScene);					// ゲームシーンへのポインタ
+			CProp* pProp = (pGame != nullptr) ? pGame->GetProp() : nullptr;	// オブジェクト配置
 
 			// オブジェクト配置中か
-			if (pProp->GetSetMode())
+			if (pProp != nullptr && pProp->GetSetMode())
 			{
 				PropSetting(pProp);
 			}
@@ -242,8 +252,8 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 	//m_rot.y += (m_rotDest.y - m_rot.y) * 0.9f;
 
 	//--- 注視点をプレイヤーの少し前に設定する ---//
-	m_posRDest.x = pPPos.x + sinf(m_rot.y) * PR_DISTANCE;
-	m_posRDest.z = pPPos.z + cosf(m_rot.y) * PR_DISTANCE;
+	m_posRDest.x = pPPos.x + sinf(m_rot.y) * PLAYER_POSR_DISTANCE;
+	m_posRDest.z = pPPos.z + cosf(m_rot.y) * PLAYER_POSR_DISTANCE;
 
 	// 注視点の慣性処理
 	m_posR.x += (m_posRDest.x - m_posR.x) * 0.9f;
@@ -284,7 +294,7 @@ void CCamera::Control(CInputKeyboard* pKey)
 			m_rotDest.y = RotCorrection(m_rot.y + D3DX_PI * 0.75f);
 		}
 		else if (pKey->GetPress(DIK_D))
-		{// WA
+		{// WD
 			m_posR.x += sinf(RotCorrection(m_rot.y + D3DX_PI * 0.25f)) * CONTROL_SPEED;			// CamRot + ↗Rot
 			m_posR.z += cosf(RotCorrection(m_rot.y + D3DX_PI * 0.25f)) * CONTROL_SPEED;
 			m_rotDest.y = RotCorrection(m_rot.y + D3DX_PI * -0.75f);
@@ -299,13 +309,13 @@ void CCamera::Control(CInputKeyboard* pKey)
 	else if (pKey->GetPress(DIK_S))
 	{
 		if (pKey->GetPress(DIK_A))
-		{// WS
+		{// SA
 			m_posR.x += sinf(RotCorrection(m_rot.y + D3DX_PI * -0.75f)) * CONTROL_SPEED;		// CamRot + ↙Rot
 			m_posR.z += cosf(RotCorrection(m_rot.y + D3DX_PI * -0.75f)) * CONTROL_SPEED;
 			m_rotDest.y = RotCorrection(m_rot.y + D3DX_PI * 0.25f);
 		}
 		else if (pKey->GetPress(DIK_D))
-		{// WS
+		{// SD
 			m_posR.x += sinf(RotCorrection(m_rot.y + D3DX_PI * 0.75f)) * CONTROL_SPEED;			// CamRot + ↘Rot
 			m_posR.z += cosf(RotCorrection(m_rot.y + D3DX_PI * 0.75f)) * CONTROL_SPEED;
 			m_rotDest.y = RotCorrection(m_rot.y + D3DX_PI * -0.25f);
@@ -388,9 +398,9 @@ void CCamera::PropSetting(CProp* pProp)
 
 	// 注視点に視点を追わせる
 	D3DXVECTOR3* prepos = pProp->GetPreviewPos();
-	m_posV.x = prepos->x - sinf(m_rot.y) * m_fofset;
-	m_posV.z = prepos->z - cosf(m_rot.y) * m_fofset;
-	m_posV.y = prepos->y + sinf(m_rot.x) * m_fofset * 0.5f;
+	m_posV.x = prepos->x - sinf(m_rot.y) * m_fOffset;
+	m_posV.z = prepos->z - cosf(m_rot.y) * m_fOffset;
+	m_posV.y = prepos->y + sinf(m_rot.x) * m_fOffset * 0.5f;
 
 	CInputKeyboard* pKey = CManager::GetManager()->GetInputKeyboard();
 
@@ -417,11 +427,11 @@ void CCamera::PropSetting(CProp* pProp)
 
 	if (pKey->GetPress(DIK_LSHIFT))
 	{
-		m_fofset += 10.0f;
+		m_fOffset += 10.0f;
 	}
 
 	if (pKey->GetPress(DIK_RSHIFT))
 	{
-		m_fofset -= 10.0f;
+		m_fOffset -= 10.0f;
 	}
 }

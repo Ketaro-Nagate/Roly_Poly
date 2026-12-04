@@ -32,7 +32,7 @@ CBillboard::CBillboard()
 //==================================================================================
 // コンストラクタ(オーバーロード)
 //==================================================================================
-CBillboard::CBillboard(int nPrioryty) :CObject(nPrioryty)
+CBillboard::CBillboard(int nPriority) :CObject(nPriority)
 {
 	m_batest = false;
 	m_bZtest = false;
@@ -54,7 +54,7 @@ CBillboard::~CBillboard()
 //==================================================================================
 // 生成
 //==================================================================================
-CBillboard* CBillboard::Create(D3DXVECTOR3 pos, float fWidth, float fHeight, int nTexIdx, int nPrioryty)
+CBillboard* CBillboard::Create(D3DXVECTOR3 pos, float fWidth, float fHeight, int nTexIdx, int nPriority)
 {
 	CBillboard* pBillboard = new CBillboard(6);
 

@@ -31,7 +31,7 @@ DIJOYSTATE pad_data;
 //==================================================================
 CInput::CInput()
 {
-	m_pInput = NULL;
+	// m_pInputは全デバイスで共有する静的メンバなので、ここでは初期化しない
 	m_pDevice = NULL;
 }
 
@@ -48,9 +48,10 @@ CInput::~CInput()
 //==================================================================
 HRESULT CInput::Init(HINSTANCE hInstance, HWND hWnd)
 {
-	if (m_pDevice == NULL)
+	// DirectInputオブジェクトは全デバイスで共有するので、まだ無いときだけ生成する
+	if (m_pInput == NULL)
 	{
-		// Directinputオブジェクトの生成
+		// Directinputオブジェクトの生成(未生成のときだけ)
 		if (FAILED(DirectInput8Create(hInstance, DIRECTINPUT_VERSION, IID_IDirectInput8, (void**)&m_pInput, NULL)))
 		{
 			return E_FAIL;
@@ -103,7 +104,11 @@ CInputKeyboard::~CInputKeyboard()
 //==================================================================
 HRESULT CInputKeyboard::Init(HINSTANCE hInstance, HWND hWnd)
 {
-	CInput::Init(hInstance, hWnd);
+	// DirectInputの準備に失敗したらキーボードは使えない
+	if (FAILED(CInput::Init(hInstance, hWnd)))
+	{
+		return E_FAIL;
+	}
 
 	// 入力デバイスの生成
 	if (FAILED(m_pInput->CreateDevice(GUID_SysKeyboard, &m_pDevice, NULL)))
@@ -142,6 +147,12 @@ void CInputKeyboard::Update(void)
 	BYTE aKeyState[NUM_KEY_MAX];	//キーボードの入力情報
 	int nCntKey;
 
+	// デバイスが無ければ何もしない
+	if (m_pDevice == NULL)
+	{
+		return;
+	}
+
 	//入力デバイスからデータを取得
 	if (SUCCEEDED(m_pDevice->GetDeviceState(sizeof(aKeyState), &aKeyState[0])))
 	{
@@ -162,6 +173,12 @@ void CInputKeyboard::Update(void)
 //==================================================================
 bool CInputKeyboard::GetPress(int nKey)
 {
+	// 範囲外のキー番号は押されていない扱いにする
+	if (nKey < 0 || nKey >= NUM_KEY_MAX)
+	{
+		return false;
+	}
+
 	return(m_aKeyStatePress[nKey] & 0x80) ? true : false;
 }
 
@@ -170,6 +187,12 @@ bool CInputKeyboard::GetPress(int nKey)
 //==================================================================
 bool CInputKeyboard::GetTrigger(int nKey)
 {
+	// 範囲外のキー番号は押されていない扱いにする
+	if (nKey < 0 || nKey >= NUM_KEY_MAX)
+	{
+		return false;
+	}
+
 	return(m_aKeyStateTrigger[nKey] & 0x80) ? true : false;
 }
 
@@ -181,6 +204,9 @@ CInputMouse::CInputMouse()
 	memset(&m_MouseState, 0, sizeof(DIMOUSESTATE2));
 	memset(&m_Press, 0, sizeof(m_Press));
 	memset(&m_Trigger, 0, sizeof(m_Trigger));
+	m_ScrPos = { 0, 0 };
+	m_WinPos = { 0, 0 };
+	m_hWnd = NULL;
 }
 
 //==================================================================
@@ -196,7 +222,11 @@ CInputMouse::~CInputMouse()
 //==================================================================
 HRESULT CInputMouse::Init(HINSTANCE hInstance, HWND hWnd)
 {
-	CInput::Init(hInstance, hWnd);
+	// DirectInputの準備に失敗したらマウスは使えない
+	if (FAILED(CInput::Init(hInstance, hWnd)))
+	{
+		return E_FAIL;
+	}
 
 	m_hWnd = hWnd;
 
@@ -235,6 +265,12 @@ void CInputMouse::Uninit(void)
 void CInputMouse::Update(void)
 {
 	DIMOUSESTATE2 MouseState;	// マウスの入力情報
+
+	// デバイスが無ければ何もしない
+	if (m_pDevice == NULL)
+	{
+		return;
+	}
 
 	//入力デバイスからデータを取得
 	if (SUCCEEDED(m_pDevice->GetDeviceState(sizeof(DIMOUSESTATE2), &MouseState)))

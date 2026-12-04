@@ -113,7 +113,7 @@ void CItem::Update(void)
 	CPlayer* pPlayer = pScene->GetPlayer();
 
 	// 当たり判定
-	if (BallCollision(pPlayer->GetPPos(), pPlayer->GetRadius()))
+	if (pPlayer != nullptr && BallCollision(pPlayer->GetPPos(), pPlayer->GetRadius()))
 	{
 		m_bGet = true;
 	}
@@ -133,9 +133,16 @@ void CItem::Update(void)
 		{// 消去時処理
 			CManager* pManager = CManager::GetManager();
 			CGame* pGame = dynamic_cast<CGame*>(pManager->GetScene());
+
+			// ゲームシーン以外では処理しない
+			if (pGame == nullptr)
+			{
+				return;
+			}
+
 			CItemManager* pItemManager = pGame->GetItemManager();
 
-			CProp* pProp = pGame->GetPropA();
+			CProp* pProp = pGame->GetProp();
 			pProp->AddDeath();
 
 			// スコアを加算

@@ -48,4 +48,4 @@ private:
 	int m_nModelIdx;						// ŒÄ‚Ño‚·ƒ‚ƒfƒ‹‚Ì”Ô†
 };
 
-#endif // !_PARTICLE_H_
+#endif // !_MODELPARTICLE_H_

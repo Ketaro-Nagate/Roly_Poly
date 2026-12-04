@@ -1,6 +1,6 @@
 //==================================================================================
 //
-// サーバー通信クラス[クライアント] (main.cpp)
+// サーバー通信クラス[クライアント] [tcp_client.cpp]
 // AUTHOR : NAGATE
 //
 //==================================================================================
@@ -36,9 +36,9 @@ bool CTcpClient::Init(const char* pIPAddress, int nPortNum)
 	//---------------//
 	m_Socket = socket(AF_INET, SOCK_STREAM, 0);
 
+	// ソケットの作成に失敗したら接続できない
 	if (m_Socket == INVALID_SOCKET)
 	{
-		// ソケットの作成に失敗
 		return false;
 	}
 
@@ -56,7 +56,8 @@ bool CTcpClient::Init(const char* pIPAddress, int nPortNum)
 	//----------------//
 	if (connect(m_Socket, (struct sockaddr*)&addr, sizeof(addr)) != 0)
 	{
-		// 接続失敗
+		// 接続失敗したらソケットを閉じておく
+		Uninit();
 		return false;
 	}
 
@@ -72,7 +73,8 @@ bool CTcpClient::Init(SOCKET sock)
 	// 接続済みソケットをメンバ変数に設定
 	m_Socket = sock;
 
-	if (m_Socket == NULL)
+	// 無効なソケットを渡されたら初期化失敗
+	if (m_Socket == INVALID_SOCKET)
 	{
 		return false;
 	}
@@ -91,9 +93,17 @@ int CTcpClient::Send(char* pSendData, int nSendDataSize)
 		return 0;
 	}
 
-	send(m_Socket, (const char*)pSendData, nSendDataSize + 1, 0);			// 接続先に送信
+	// 接続先に送信(指定されたサイズ分だけ送る)
+	int nSendByte = send(m_Socket, (const char*)pSendData, nSendDataSize, 0);
 
-	return nSendDataSize;
+	// 送信に失敗した場合は0を返す
+	if (nSendByte == SOCKET_ERROR)
+	{
+		return 0;
+	}
+
+	// 実際に送信したバイト数を返す
+	return nSendByte;
 }
 
 //==================================================================================

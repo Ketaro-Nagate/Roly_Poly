@@ -79,6 +79,13 @@ CPlayer* CEnemy::GetPlayer(void)
 {
 	CManager* pManager = CManager::GetManager();				// マネージャへのポインタ
 	CGame* pGame = dynamic_cast<CGame*>(pManager->GetScene());	// ゲームシーンへのポインタ
+
+	// ゲームシーン以外ではプレイヤーがいない
+	if (pGame == nullptr)
+	{
+		return nullptr;
+	}
+
 	CPlayer* pPlayer = pGame->GetPlayer();						// プレイヤーへのポインタ
 
 	// プレイヤーへのポインタを返す

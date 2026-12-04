@@ -1,6 +1,7 @@
 ﻿//==================================================================================
 //
-//  3Dオブジェクト（当たり判定付き）
+//  当たり判定付き3Dオブジェクト [CObject3D_Hit.h]
+//  Author : NAGATE
 //
 //==================================================================================
 #ifndef _COBJECT3D_HIT_H_
@@ -26,7 +27,7 @@ public:
 	void Update(void);
 	void Draw(void);
 
-	bool IntersectsSphere(const D3DXVECTOR3 center, const float radius);
+	bool IntersectsSphere(const D3DXVECTOR3 center, const float fRadius);	// 球との交差判定
 };
 
 #endif // !_COBJECT3D_HIT_H_

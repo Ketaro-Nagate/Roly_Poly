@@ -44,7 +44,7 @@ CGame::CGame():CScene(MODE_GAME)
 	m_bPause = false;
 	m_pItemManager = nullptr;
 	m_pScoreTex = nullptr;
-	m_timer = nullptr;
+	m_pTimer = nullptr;
 	m_nCntGame = 0;
 	m_pEnemyManager = nullptr;
 }
@@ -74,11 +74,15 @@ HRESULT CGame::Init(CScene::MODE mode)
 		m_pLight[0] = new CLight;
 		m_pLight[0]->Init(D3DXVECTOR3(0.2f, 0.8f, 0.4f), 0);
 	}
+
+	// 2つ目のライトがまだ無ければ生成する
 	if (m_pLight[1] == nullptr)
 	{
 		m_pLight[1] = new CLight;
 		m_pLight[1]->Init(D3DXVECTOR3(-0.2f, -0.8f, -0.4f), 1);
 	}
+
+	// 3つ目のライトがまだ無ければ生成する
 	if (m_pLight[2] == nullptr)
 	{
 		m_pLight[2] = new CLight;
@@ -121,11 +125,11 @@ HRESULT CGame::Init(CScene::MODE mode)
 	}
 
 	//--- 残り時間の生成 ---//
-	if (m_timer == nullptr)
+	if (m_pTimer == nullptr)
 	{
-		m_timer = CScore::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, 50.0f, 0.0f), 20.0f, 20.0f, 2);
-		m_timer->SetColor(D3DXCOLOR(0.73f, 0.52f, 0.04f, 1.0f));
-		m_timer->AddScore(pManager->GetTimeLimit());
+		m_pTimer = CScore::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, 50.0f, 0.0f), 20.0f, 20.0f, 2);
+		m_pTimer->SetColor(D3DXCOLOR(0.73f, 0.52f, 0.04f, 1.0f));
+		m_pTimer->AddScore(pManager->GetTimeLimit());
 	}
 
 	//--- エネミーマネージャーの生成 ---//
@@ -142,12 +146,16 @@ HRESULT CGame::Init(CScene::MODE mode)
 //==================================================================================
 void  CGame::Uninit(void)
 {
-	// マネージャーに今回のスコアを渡す
-	CManager::GetManager()->SetScore(m_pScore->GetScore());
+	// スコアが生成されていれば、マネージャーに今回のスコアを渡す
+	if (m_pScore != nullptr)
+	{
+		CManager::GetManager()->SetScore(m_pScore->GetScore());
+	}
 
 	//==================== 破棄 =========================//
 	for (int nCntLight = 0; nCntLight < NUM_LIGHT; nCntLight++)
 	{
+		// ライトが生成されていれば破棄する
 		if (m_pLight[nCntLight] != nullptr)
 		{
 			// ライトの終了
@@ -159,6 +167,7 @@ void  CGame::Uninit(void)
 		}
 	}
 
+	// プロップが生成されていれば破棄する
 	if (m_pProp != nullptr)
 	{
 		// プロップ破棄
@@ -169,8 +178,10 @@ void  CGame::Uninit(void)
 		m_pProp = nullptr;
 	}
 
+	// アイテムマネージャーが生成されていれば破棄する
 	if (m_pItemManager != nullptr)
 	{
+		// アイテムマネージャーの終了
 		m_pItemManager->Uninit();
 
 		// インスタンス破棄
@@ -178,8 +189,10 @@ void  CGame::Uninit(void)
 		m_pItemManager = nullptr;
 	}
 
+	// エネミーマネージャーが生成されていれば破棄する
 	if (m_pEnemyManager != nullptr)
 	{
+		// エネミーマネージャーの終了
 		m_pEnemyManager->Uninit();
 
 		// インスタンス破棄
@@ -223,16 +236,16 @@ void CGame::Update(void)
 	// 配置プレビュー中はカウントダウンと時間切れによるシーン遷移を止める。
 	if (!bPlacementMode)
 	{
-		// Advance elapsed game frames only while no preview is active.
-			m_nCntGame++;
+		// ゲームの経過フレームを加算
+		m_nCntGame++;
 		// 60フレーム経過ごとに残り時間を1秒減らす。
 		if (m_nCntGame % 60 == 0)
 		{
-			m_timer->AddScore(-1);
+			m_pTimer->AddScore(-1);
 		}
 
 		// タイマーが0ならランキング画面への終了処理を開始する。
-		if (m_timer->GetScore() == 0)
+		if (m_pTimer->GetScore() <= 0)
 		{
 			EndScene(MODE_RANKING);
 		}
@@ -247,7 +260,7 @@ void CGame::Update(void)
 	else if (!bPlacementMode && m_bEnd == true)
 	{
 		pManager->SetScore(m_pScore->GetScore());			// 獲得スコアを保存
-		pManager->SetTimeLimit(m_timer->GetScore());		// 残り制限時間
+		pManager->SetTimeLimit(m_pTimer->GetScore());		// 残り制限時間
 		pManager->SetMode(m_NextScene);
 	}
 

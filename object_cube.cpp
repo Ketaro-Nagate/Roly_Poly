@@ -98,7 +98,10 @@ void CCubeObject::Update(void)
 	CPlayer* pPlayer = pScene->GetPlayer();
 
 	// “–‚½‚è”»’è
-	CubeCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), pPlayer->GetRadius());
+	if (pPlayer != nullptr)
+	{
+		CubeCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), pPlayer->GetRadius());
+	}
 }
 
 //==================================================================================

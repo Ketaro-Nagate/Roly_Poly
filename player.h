@@ -106,4 +106,4 @@ private:
 
 };
 
-#endif _PLAYER_H_
+#endif // !_PLAYER_H_

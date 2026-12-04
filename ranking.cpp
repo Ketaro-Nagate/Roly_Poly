@@ -33,6 +33,7 @@ CRanking::CRanking() :CScene(MODE_RANKING)
 {
 	m_pClient = nullptr;
 	m_pBg = nullptr;
+	m_pProp = nullptr;
 }
 
 //==================================================================================
@@ -149,8 +150,10 @@ void CRanking::Update(void)
 {
 	CInputKeyboard* pKey = CManager::GetManager()->GetInputKeyboard();	// キーボード取得
 
+	// Enterでタイトルへ戻る
 	if (pKey->GetTrigger(DIK_RETURN))
 	{
+		// タイトル画面へ切り替える
 		CManager::GetManager()->SetMode(CScene::MODE_TITLE);
 	}
 }
@@ -213,8 +216,11 @@ void CRanking::WriteRankingData(int nRankingData)
 			// 数値 + 改行
 			writefile << score << std::endl;
 
-			// 読み込んだ数値を入れる
-			m_vpScore[nCntScore]->AddScore(score);
+			// 表示枠の数を超えない範囲で、読み込んだ数値を入れる
+			if (nCntScore < (int)m_vpScore.size())
+			{
+				m_vpScore[nCntScore]->AddScore(score);
+			}
 			nCntScore++;
 		}
 	}

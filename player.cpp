@@ -28,7 +28,6 @@
 //#undef  CONTROL_1
 
 #define QUATERNION					// クォータニオンで動かす
-#define MAX_TEXTURE		(8)			// テクスチャ最大数
 #define SPEED			(0.5f)		// 移動速度
 #define SENSITIVITY		(0.04f)		// 回転慣性
 #define ROTATION_SPEED	(0.5f)		// 回転速度
@@ -50,6 +49,7 @@
 //==================================================================================
 CPlayer::CPlayer()
 {
+	//--- メンバ変数初期化 ---//
 	m_fValueRot = 0.0f;
 	m_pos = NULL_D3DXVECTOR3;
 	m_move = NULL_D3DXVECTOR3;
@@ -138,7 +138,7 @@ HRESULT CPlayer::Init(void)
 	//マテリアルデータへのポインタを取得
 	pMat = (D3DXMATERIAL *)m_pBuffMat->GetBufferPointer();
 
-	for (int nCntMdl = 0; nCntMdl < m_dwNumMat; nCntMdl++)
+	for (int nCntMdl = 0; nCntMdl < (int)m_dwNumMat && nCntMdl < MAX_XTEXTURE; nCntMdl++)
 	{//テクスチャファイルを読み込む
 		if (pMat[nCntMdl].pTextureFilename != NULL)
 		{//テクスチャファイルが存在する
@@ -194,7 +194,7 @@ HRESULT CPlayer::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot)
 	//マテリアルデータへのポインタを取得
 	pMat = (D3DXMATERIAL *)m_pBuffMat->GetBufferPointer();
 
-	for (int nCntMdl = 0; nCntMdl < m_dwNumMat; nCntMdl++)
+	for (int nCntMdl = 0; nCntMdl < (int)m_dwNumMat && nCntMdl < MAX_XTEXTURE; nCntMdl++)
 	{//テクスチャファイルを読み込む
 		if (pMat[nCntMdl].pTextureFilename != NULL)
 		{//テクスチャファイルが存在する
@@ -237,7 +237,7 @@ void CPlayer::Uninit(void)
 		m_pBuffMat = nullptr;
 	}
 
-	for (int nCnt = 0; nCnt < MAX_TEXTURE; nCnt++)
+	for (int nCnt = 0; nCnt < MAX_XTEXTURE; nCnt++)
 	{
 		if (m_aTexture[nCnt] != nullptr)
 		{
@@ -428,17 +428,15 @@ void CPlayer::Draw(void)
 		// マテリアルの設定
 		pDevice->SetMaterial(&pMat[nCntMat].MatD3D);
 
-		for (int nCntTex = 0; nCntTex < MAX_TEXTURE; nCntTex++)
+		// マテリアルに対応したテクスチャを設定
+		if (nCntMat < MAX_XTEXTURE && m_aTexture[nCntMat] != NULL)
 		{
-			if (m_aTexture[nCntTex] != NULL)
-			{
-				// テクスチャの設定
-				pDevice->SetTexture(0, m_aTexture[nCntTex]);
-			}
-			else
-			{
-				pDevice->SetTexture(0,NULL);
-			}
+			// テクスチャの設定
+			pDevice->SetTexture(0, m_aTexture[nCntMat]);
+		}
+		else
+		{
+			pDevice->SetTexture(0, NULL);
 		}
 
 		// モデル(パーツ)の描画
@@ -598,7 +596,13 @@ void CPlayer::DeadProcessing(void)
 		// カウント終了でシーンやり直し
 		if (m_nDeathCount > GAMEEND_TIME)
 		{
-			dynamic_cast<CGame*>(CManager::GetManager()->GetScene())->EndScene(CScene::MODE_GAME);
+			CGame* pGame = dynamic_cast<CGame*>(CManager::GetManager()->GetScene());	// ゲームシーンへのポインタ
+
+			// ゲームシーンのときだけ、同じシーンをやり直す終了処理を始める
+			if (pGame != nullptr)
+			{
+				pGame->EndScene(CScene::MODE_GAME);
+			}
 		}
 	}
 }

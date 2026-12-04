@@ -19,7 +19,7 @@ class CBillboard:public CObject
 {
 public:
 	CBillboard();
-	CBillboard(int nPrioryty);
+	CBillboard(int nPriority);
 	~CBillboard();
 
 	HRESULT Init(void);
@@ -27,7 +27,7 @@ public:
 	void Uninit(void);
 	void Update(void);
 	void Draw(void);
-	static CBillboard* Create(D3DXVECTOR3 pos, float fWidth, float fHeight, int nTexIdx, int nPrioryty = 3);
+	static CBillboard* Create(D3DXVECTOR3 pos, float fWidth, float fHeight, int nTexIdx, int nPriority = 3);
 
 	D3DXVECTOR3* GetPosition(void) { return &m_pos; }
 	D3DXCOLOR* GetColor(void) { return &m_col; }
@@ -47,4 +47,4 @@ private:
 	bool m_batest;								// アルファテストの有効/無効
 };
 
-#endif // !1
+#endif // !_BILLBOARD__H_

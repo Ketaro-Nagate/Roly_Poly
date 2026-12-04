@@ -12,7 +12,6 @@
 #include "object2D.h"
 #include "DebugProc.h"
 #include "manager.h"
-#include "renderer.h"
 
 //**********************************************************************************
 // 
@@ -29,6 +28,9 @@ CRenderer::CRenderer()
 {
 	m_pD3D = NULL;
 	m_pD3DDevice = NULL;
+	m_pTextureMT = NULL;
+	m_pRenderMT = NULL;
+	m_pZBuffMT = NULL;
 	m_bGameStop = false;
 }
 
@@ -73,7 +75,7 @@ HRESULT CRenderer::Init(HWND hWnd, BOOL bWindow)
 	d3dpp.FullScreen_RefreshRateInHz = D3DPRESENT_RATE_DEFAULT;	//リフレッシュレート
 	d3dpp.PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;	//インターバル
 
-	//Direct3Dデバイスの生成
+	//Direct3Dデバイスの生成(まずはハードウェアで頂点処理)
 	if (FAILED(m_pD3D->CreateDevice(
 		D3DADAPTER_DEFAULT,
 		D3DDEVTYPE_HAL,
@@ -81,7 +83,7 @@ HRESULT CRenderer::Init(HWND hWnd, BOOL bWindow)
 		D3DCREATE_HARDWARE_VERTEXPROCESSING,
 		&d3dpp,
 		&m_pD3DDevice)))
-	{
+	{// 失敗したらソフトウェアで頂点処理して再試行
 		if (FAILED(m_pD3D->CreateDevice(
 			D3DADAPTER_DEFAULT,
 			D3DDEVTYPE_HAL,
@@ -89,7 +91,7 @@ HRESULT CRenderer::Init(HWND hWnd, BOOL bWindow)
 			D3DCREATE_SOFTWARE_VERTEXPROCESSING,
 			&d3dpp,
 			&m_pD3DDevice)))
-		{
+		{// それでも失敗したらリファレンスデバイスで再試行
 			if (FAILED(m_pD3D->CreateDevice(
 				D3DADAPTER_DEFAULT,
 				D3DDEVTYPE_REF,
@@ -169,6 +171,18 @@ HRESULT CRenderer::Init(HWND hWnd, BOOL bWindow)
 	// ZBuffを元に戻す
 	m_pD3DDevice->SetDepthStencilSurface(pZBuffDef);
 
+	// GetRenderTarget で取得したCOM参照を返す
+	if (pRenderDef != NULL)
+	{
+		pRenderDef->Release();
+	}
+
+	// GetDepthStencilSurface で取得したCOM参照を返す
+	if (pZBuffDef != NULL)
+	{
+		pZBuffDef->Release();
+	}
+
 	// テクスチャレンダリング用ビューポートの設定
 	m_viewportMT.X = 0;
 	m_viewportMT.Y = 0;
@@ -185,6 +199,30 @@ HRESULT CRenderer::Init(HWND hWnd, BOOL bWindow)
 //==================================================================================
 void CRenderer::Uninit(void)
 {
+	// 全オブジェクトの終了処理(デバイスが有効な間に行う)
+	CObject::ReleaseAll();
+
+	// テクスチャレンダリング用のZバッファを破棄
+	if (m_pZBuffMT != NULL)
+	{
+		m_pZBuffMT->Release();
+		m_pZBuffMT = NULL;
+	}
+
+	// テクスチャレンダリング用のレンダリングターゲットを破棄
+	if (m_pRenderMT != NULL)
+	{
+		m_pRenderMT->Release();
+		m_pRenderMT = NULL;
+	}
+
+	// テクスチャレンダリング用のテクスチャを破棄
+	if (m_pTextureMT != NULL)
+	{
+		m_pTextureMT->Release();
+		m_pTextureMT = NULL;
+	}
+
 	//Direct3Dデバイスの破棄
 	if (m_pD3DDevice != NULL)
 	{
@@ -198,9 +236,6 @@ void CRenderer::Uninit(void)
 		m_pD3D->Release();
 		m_pD3D = NULL;
 	}
-
-	// 全オブジェクトの終了処理
-	CObject::ReleaseAll();
 }
 
 //==================================================================================
@@ -252,14 +287,19 @@ void CRenderer::Draw(void)
 		// ZBuffを元に戻す
 		pDevice->SetDepthStencilSurface(pZBuffDef);
 
-	// GetRenderTarget / GetDepthStencilSurface で取得したCOM参照を返す
+		// ビューポートを元に戻す
+		pDevice->SetViewport(&viewportDef);
+
+	// GetRenderTarget で取得したCOM参照を返す
 	if (pRenderDef != nullptr)
 	{
-		 pRenderDef->Release();
+		pRenderDef->Release();
 	}
+
+	// GetDepthStencilSurface で取得したCOM参照を返す
 	if (pZBuffDef != nullptr)
 	{
-		 pZBuffDef->Release();
+		pZBuffDef->Release();
 	}
 
 		// ポリゴン描画

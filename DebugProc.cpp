@@ -104,6 +104,7 @@ void CDebugProc::Init(void)
 void CDebugProc::Uninit(void)
 {
 #ifdef _DEBUG
+	// フォントを生成していれば破棄する
 	if (m_pFontDebug != NULL)
 	{
 		m_pFontDebug->Release();
@@ -132,18 +133,24 @@ void CDebugProc::Draw(void)
 void CDebugProc::PrintDebug(const char* fmt, ...)
 {
 #ifdef _DEBUG
+	// 表示が有効なときだけ文字列を追加する(消せるようにする)
 	if (m_bDraw == true)
-	{// 消せるようにする
+	{
 		va_list ap;
 		char aBuffer[2048] = {};
 		char aValue[128] = {};
 
 		va_start(ap, fmt);
 
-		for (int i = 0; i < strlen(fmt); i++)
+		// 書式文字列を1文字ずつ見て、%指定を値に置き換える
+		for (int i = 0; i < (int)strlen(fmt); i++)
 		{
+			// %指定なら、対応する引数を文字列に変換する
 			if (fmt[i] == '%')
 			{
+				// 対応していない指定のときに前の値が残らないよう空にしておく
+				aValue[0] = '\0';
+
 				switch (fmt[i + 1])
 				{
 				case 'd':
@@ -155,18 +162,20 @@ void CDebugProc::PrintDebug(const char* fmt, ...)
 					break;
 
 				case 'c':
-					sprintf(aValue, "%c", va_arg(ap, char));
+					// char は可変長引数では int に昇格して渡されるため int で受け取る
+					sprintf(aValue, "%c", (char)va_arg(ap, int));
 					break;
 
 				case 's':
 					sprintf(aValue, "%s", va_arg(ap, char*));
 					break;
 				}
+				// 変換した値を連結し、%の次の文字を読み飛ばす
 				strcat(aBuffer, aValue);
 				i++;
 			}
 			else
-			{
+			{// 通常の文字はそのまま追加
 				aBuffer[strlen(aBuffer)] = fmt[i];
 			}
 
@@ -174,6 +183,7 @@ void CDebugProc::PrintDebug(const char* fmt, ...)
 
 		va_end(ap);
 
+		// 表示用の文字列に追加
 		strcat(&m_aStrDebug[0], &aBuffer[0]);
 	}
 #endif

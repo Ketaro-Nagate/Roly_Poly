@@ -1,4 +1,4 @@
-//==================================================================================
+﻿//==================================================================================
 //
 //  ゲームマネージャー [manager.cpp]
 //  Author : NAGATE
@@ -41,8 +41,8 @@ CManager::CManager()
 	m_pRenderer = nullptr;
 	m_pInputKeyboard = nullptr;
 	m_bInGame = false;
+	m_bPause = false;
 	m_pDebugProc = nullptr;
-	m_pInputKeyboard = nullptr;
 	m_pInputMouse = nullptr;
 	m_pCamera = nullptr;
 	m_pScene = nullptr;
@@ -70,8 +70,14 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 	//--- レンダラーインスタンス生成・初期化 ---//
 	if (m_pRenderer == nullptr)
 	{
+		// レンダラーを生成
 		m_pRenderer = new CRenderer;
-		m_pRenderer->Init(hWnd, bWindow);
+
+		// 描画デバイスが無いと以降の処理ができないので、初期化に失敗したら終了する
+		if (FAILED(m_pRenderer->Init(hWnd, bWindow)))
+		{
+			return E_FAIL;
+		}
 	}
 
 	//--- テクスチャの読み込み ---//
@@ -97,15 +103,27 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 	//--- キーボードインスタンス生成・初期化 ---//
 	if (m_pInputKeyboard == nullptr)
 	{
+		// キーボード入力を生成
 		m_pInputKeyboard = new CInputKeyboard;
-		m_pInputKeyboard->Init(hInstance, hWnd);
+
+		// キーボードが使えないと操作できないので、初期化に失敗したら終了する
+		if (FAILED(m_pInputKeyboard->Init(hInstance, hWnd)))
+		{
+			return E_FAIL;
+		}
 	}
 
 	//--- マウスインスタンス生成・初期化 ---//
 	if (m_pInputMouse == nullptr)
 	{
+		// マウス入力を生成
 		m_pInputMouse = new CInputMouse;
-		m_pInputMouse->Init(hInstance, hWnd);
+
+		// マウスが使えないと操作できないので、初期化に失敗したら終了する
+		if (FAILED(m_pInputMouse->Init(hInstance, hWnd)))
+		{
+			return E_FAIL;
+		}
 	}
 
 	//--- デバッグ表示 ---//
@@ -125,7 +143,7 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 	//--- シーンを生成 ---//
 	if (m_pScene == nullptr)
 	{
-		m_pScene = CScene::Create(CScene::MODE_RANKING);
+		m_pScene = CScene::Create(CScene::MODE_TITLE);
 	}
 	
 	return S_OK;
@@ -219,8 +237,11 @@ void CManager::Update(void)
 	m_pInputMouse->Update();
 	m_pCamera->Update();
 
-	if(m_bPause == false)		// ポーズ中なら止める
-	m_pRenderer->Update();
+	// ポーズ中でなければ描画オブジェクトを更新する
+	if (m_bPause == false)
+	{
+		m_pRenderer->Update();
+	}
 
 	if (m_pScene != nullptr)	// シーンが空なら更新しない
 		m_pScene->Update();
@@ -268,7 +289,7 @@ CInputKeyboard* CManager::GetInputKeyboard(void)
 }
 
 //==================================================================================
-// キーボード取得
+// マウス取得
 //==================================================================================
 CInputMouse* CManager::GetInputMouse(void)
 {
@@ -276,7 +297,7 @@ CInputMouse* CManager::GetInputMouse(void)
 }
 
 //==================================================================================
-// デバッグ表示取得
+// マネージャー取得
 //==================================================================================
 CManager* CManager::GetManager(void)
 {
@@ -326,5 +347,11 @@ void CManager::SetMode(CScene::MODE mode)
 //==================================================================================
 CScene::MODE CManager::GetMode(void)
 {
+	// シーンが無ければ無効値を返す
+	if (m_pScene == nullptr)
+	{
+		return CScene::MODE_MAX;
+	}
+
 	return m_pScene->GetMode();
 }

@@ -99,7 +99,10 @@ void CBallObject::Update(void)
 	CPlayer* pPlayer = pScene->GetPlayer();
 
 	// “–‚½‚è”»’è
-	BallCollision(pPlayer->GetPPos(), pPlayer->GetRadius());
+	if (pPlayer != nullptr)
+	{
+		BallCollision(pPlayer->GetPPos(), pPlayer->GetRadius());
+	}
 }
 
 //==================================================================================

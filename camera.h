@@ -1,3 +1,9 @@
+//==================================================================================
+//
+// カメラ [camera.h]
+// Author : Nagate
+//
+//==================================================================================
 #ifndef _CAMERA_H_
 #define _CAMERA_H_
 
@@ -61,7 +67,7 @@ private:
 	D3DXVECTOR3 m_posVDest;		// 目的の視点
 	D3DXVECTOR3 m_posRDest;		// 目的の注視点
 	D3DXVECTOR3 m_rotDest;		// 目的の角度
-	float m_fofset;				// 対象と注視点の差
+	float m_fOffset;			// 対象と注視点の差
 
 	bool m_bControl;			// カメラの操作モードに切り替え
 };

@@ -1,6 +1,6 @@
 //==================================================================================
 //
-//  2Dオブジェクト [object.h]
+//  2Dオブジェクト [object2D.h]
 //  Author : NAGATE
 //
 //==================================================================================
@@ -41,7 +41,7 @@ public:
 private:
 	LPDIRECT3DTEXTURE9 m_pTexture;			// テクスチャのポインタ
 	LPDIRECT3DVERTEXBUFFER9 m_pVtxBuff;		// 頂点へのポインタ
-	D3DXVECTOR2 fPolygonSize;				// ポリゴンのサイズ
+	D3DXVECTOR2 m_polygonSize;				// ポリゴンのサイズ
 
 	D3DXVECTOR3 m_pos;						// 位置
 	D3DXCOLOR m_col;						// 色

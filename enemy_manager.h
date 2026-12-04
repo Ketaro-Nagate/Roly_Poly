@@ -61,7 +61,7 @@ private:
 	int m_nCountCreate;							// 生成までのカウンター
 	int m_nFrequency;							// 呼び出す頻度
 
-	std::string m_sFileName;
+	std::string m_sFileName;			// 読み込んだファイル名
 
 };
 

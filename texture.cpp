@@ -106,7 +106,7 @@ int CTexture::Register(const char *pFileName)
 LPDIRECT3DTEXTURE9 CTexture::GetAddress(const int nIdx)
 {
 	// 無効なインデックスならnullptrを返す
-	if (nIdx < 0) return nullptr;
+	if (nIdx < 0 || nIdx >= MAX_TEXTURE) return nullptr;
 
 	// テクスチャへのポインタを返す
 	return m_apTexture[nIdx];
@@ -122,12 +122,18 @@ int CTexture::Load(const char *pFileName)
 	LPDIRECT3DDEVICE9 pDevice = pRenderer->GetDevice();
 	int nIdx = m_nNumAll;		// 読み込んだテクスチャのインデックス
 
+	// 登録できる最大数を超えていたら読み込まない
+	if (m_nNumAll >= MAX_TEXTURE)
+	{
+		return -1;
+	}
+
 	// テクスチャを読み込み
 	if (FAILED(D3DXCreateTextureFromFile(pDevice,
 		pFileName,
 		&m_apTexture[m_nNumAll])))
-	{
-		return -1;
+	{// 読み込みに失敗しても枠は確保し、TEXNUMとの番号ずれを防ぐ
+		m_apTexture[m_nNumAll] = nullptr;
 	}
 
 	// ファイル名の長さを取得

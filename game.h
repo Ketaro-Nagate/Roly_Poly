@@ -1,6 +1,6 @@
 //==================================================================================
 //
-// ゲームモードクラス [game.cpp]
+// ゲームモードクラス [game.h]
 // Author : Nagate
 //
 //==================================================================================
@@ -28,7 +28,6 @@ class CScore;
 class CLife;
 class CStartUI;
 class CItemManager;
-class CEnemyManager;
 
 //**********************************************************************************
 // クラス定義
@@ -55,7 +54,7 @@ public:
 	CPlayer* GetPlayer(void) override { return m_pPlayer; }
 	CLight* GetLight(void) { return m_pLight[0]; }
 	CScore* GetScore(void) { return m_pScore; }
-	CProp* GetPropA(void) { return m_pProp; }
+	CProp* GetProp(void) { return m_pProp; }
 	CItemManager* GetItemManager(void) { return m_pItemManager; }
 	void EndScene(CScene::MODE nextmode);
 
@@ -66,10 +65,10 @@ private:
 	CScore* m_pScore;					// スコア
 	bool m_bEnd;						// シーン終了
 	CScene::MODE m_NextScene;			// 次のシーンモード
-	bool m_bPause;						// 重力
+	bool m_bPause;						// ポーズ中か
 	CItemManager* m_pItemManager;		// アイテムマネージャー
 	CObject2D* m_pScoreTex;				// スコアテクスチャ
-	CScore* m_timer;					// 残り時間
+	CScore* m_pTimer;					// 残り時間
 	int m_nCntGame;						// ゲームの時間経過
 	CEnemyManager* m_pEnemyManager;		// 敵のマネージャ
 
