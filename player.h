@@ -70,6 +70,7 @@ public:
 	void SetRot(D3DXVECTOR3 set) { m_rot = set; }
 	void SwitchControl(bool bControl) { m_bControl = bControl; }
 	STATE GetState(void) { return m_state; }
+	void UseGravity(bool bUse) { m_bGravity = bUse; }
 
 private:
 	D3DXVECTOR3 m_pos;					// 位置
@@ -84,6 +85,7 @@ private:
 	float m_fRotationSpeed;				// 回転速度
 	float m_fRadius;					// 半径
 	D3DXVECTOR3 m_vGravity;				// 重力のベクトル
+	bool m_bGravity;					// 重力をかけるか
 	bool m_bRun;						// 移動しているか
 	int m_nCntJump;						// 使用したジャンプ回数のカウント
 	STATE m_state;						// 状態

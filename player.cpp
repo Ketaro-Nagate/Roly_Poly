@@ -61,6 +61,7 @@ CPlayer::CPlayer()
 	m_fRotationSpeed = ROTATION_SPEED;
 	m_fRadius = RADIUS;
 	m_vGravity = GRAVITY;
+	m_bGravity = true;
 	m_bRun = false;
 	m_nCntJump = 0;
 
@@ -274,7 +275,7 @@ void CPlayer::Update(void)
 	m_posDest = m_pos;
 
 	// 重力負荷
-	m_pos -= m_vGravity;
+	if(m_bGravity)m_pos -= m_vGravity;
 
 	//==========================//
 	//--- プレイヤー操作処理 ---//
