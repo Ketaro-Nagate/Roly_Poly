@@ -9,23 +9,6 @@
 //**********************************************************************************
 #include "sound.h"
 
-//**********************************************************************************
-// 静的メンバ変数
-//**********************************************************************************
-// サウンドの情報
-const CSound::SOUNDINFO CSound::m_aSoundInfo[LABEL_MAX] =
-{
-	{"data/BGM/bgm000.wav", -1},		// BGM0
-	{"data/BGM/bgm001.wav", -1},		// BGM1
-	{"data/BGM/bgm002.wav", -1},		// BGM2
-	{"data/SE/shot000.wav", 0},			// 弾発射音
-	{"data/SE/hit000.wav", 0},			// ヒット音
-	{"data/SE/explosion000.wav", 0},	// 爆発音
-	{"data/SE/shot.wav", 0},			// Player弾発射音
-	{"data/SE/hit.wav", 0},				// 弾ヒット音
-	{"data/SE/Select.wav", 0},			// エンター音
-};
-
 //==================================================================================
 // コンストラクタ
 //==================================================================================
@@ -34,13 +17,18 @@ CSound::CSound()
 	m_pXAudio2 = nullptr;
 	m_pMasteringVoice = nullptr;
 	m_bInitCOM = false;
+	m_bPause = false;
 
-	for (int nCntSound = 0; nCntSound < LABEL_MAX; nCntSound++)
+	for (int nCntCategory = 0; nCntCategory < CATEGORY_MAX; nCntCategory++)
 	{
-		m_apSourceVoice[nCntSound] = nullptr;
-		m_apDataAudio[nCntSound] = nullptr;
-		m_aSizeAudio[nCntSound] = 0;
+		m_apSubmixVoice[nCntCategory] = nullptr;
+		m_afVolume[nCntCategory] = 1.0f;
 	}
+
+	m_nCurrentBGM = -1;
+	m_fade = FADE_NONE;
+	m_nFadeFrame = 0;
+	m_nFadeCount = 0;
 }
 
 //==================================================================================
@@ -91,17 +79,26 @@ HRESULT CSound::Init(HWND hWnd)
 		return E_FAIL;
 	}
 
-	//--- サウンドデータの読み込み ---//
-	for (int nCntSound = 0; nCntSound < LABEL_MAX; nCntSound++)
+	//--- 種類ごとのサブミックスボイスを生成 ---//
+	XAUDIO2_VOICE_DETAILS details;		// マスターボイスのチャンネル数とサンプルレート
+	m_pMasteringVoice->GetVoiceDetails(&details);
+
+	for (int nCntCategory = 0; nCntCategory < CATEGORY_MAX; nCntCategory++)
 	{
-		// 読み込めなかった音は鳴らさないだけにして、ゲームは続ける
-		if (FAILED(LoadWave(nCntSound)))
+		// マスターボイスと同じ形式でサブミックスボイスを生成
+		hr = m_pXAudio2->CreateSubmixVoice(&m_apSubmixVoice[nCntCategory], details.InputChannels, details.InputSampleRate);
+
+		// 音量をまとめる先が無いと鳴らせないので、生成に失敗したら後始末して終了する
+		if (FAILED(hr))
 		{
-			// 読み込み失敗をデバッグ出力に表示
-			OutputDebugString("サウンドの読み込みに失敗：");
-			OutputDebugString(m_aSoundInfo[nCntSound].pFilename);
-			OutputDebugString("\n");
+			MessageBox(hWnd, "サブミックスボイスの生成に失敗！", "警告！", MB_ICONWARNING);
+			m_apSubmixVoice[nCntCategory] = nullptr;
+			Uninit();
+			return E_FAIL;
 		}
+
+		// 種類ごとの音量を反映
+		m_apSubmixVoice[nCntCategory]->SetVolume(m_afVolume[nCntCategory]);
 	}
 
 	return S_OK;
@@ -112,23 +109,23 @@ HRESULT CSound::Init(HWND hWnd)
 //==================================================================================
 void CSound::Uninit(void)
 {
-	for (int nCntSound = 0; nCntSound < LABEL_MAX; nCntSound++)
+	// 登録した音のボイスを全て破棄する (データはvectorと一緒に消える)
+	for (auto& sound : m_vSound)
 	{
-		// ソースボイスが生成されていれば、停止して破棄する
-		if (m_apSourceVoice[nCntSound] != nullptr)
-		{
-			m_apSourceVoice[nCntSound]->Stop(0);
-			m_apSourceVoice[nCntSound]->DestroyVoice();
-			m_apSourceVoice[nCntSound] = nullptr;
-		}
+		ReleaseVoices(&sound);
+	}
+	m_vSound.clear();
+	m_nCurrentBGM = -1;
+	m_fade = FADE_NONE;
 
-		// オーディオデータが読み込まれていれば開放する
-		if (m_apDataAudio[nCntSound] != nullptr)
+	for (int nCntCategory = 0; nCntCategory < CATEGORY_MAX; nCntCategory++)
+	{
+		// サブミックスボイスが生成されていれば破棄する (ソースボイスより後に消す)
+		if (m_apSubmixVoice[nCntCategory] != nullptr)
 		{
-			free(m_apDataAudio[nCntSound]);
-			m_apDataAudio[nCntSound] = nullptr;
+			m_apSubmixVoice[nCntCategory]->DestroyVoice();
+			m_apSubmixVoice[nCntCategory] = nullptr;
 		}
-		m_aSizeAudio[nCntSound] = 0;
 	}
 
 	// マスターボイスが生成されていれば破棄する
@@ -154,112 +151,479 @@ void CSound::Uninit(void)
 }
 
 //==================================================================================
-// 再生 (再生中なら最初から鳴らし直す)
+// 更新 (BGMのフェード処理)
 //==================================================================================
-HRESULT CSound::Play(LABEL label)
+void CSound::Update(void)
 {
-	// 範囲外のラベルは再生できないので何もしない
-	if (label < 0 || label >= LABEL_MAX)
-	{
-		return E_FAIL;
-	}
-
-	// 読み込めていない音は再生できないので何もしない
-	if (m_apSourceVoice[label] == nullptr)
-	{
-		return E_FAIL;
-	}
-
-	XAUDIO2_VOICE_STATE xa2state;
-	XAUDIO2_BUFFER buffer;
-
-	// バッファの値設定
-	memset(&buffer, 0, sizeof(XAUDIO2_BUFFER));
-	buffer.AudioBytes = m_aSizeAudio[label];
-	buffer.pAudioData = m_apDataAudio[label];
-	buffer.Flags = XAUDIO2_END_OF_STREAM;
-	buffer.LoopCount = m_aSoundInfo[label].nCntLoop;
-
-	// 再生状態を取得
-	m_apSourceVoice[label]->GetState(&xa2state);
-
-	// 再生中なら、一度止めて残っているバッファを消す
-	if (xa2state.BuffersQueued != 0)
-	{
-		m_apSourceVoice[label]->Stop(0);
-		m_apSourceVoice[label]->FlushSourceBuffers();
-	}
-
-	// オーディオバッファを登録して再生
-	m_apSourceVoice[label]->SubmitSourceBuffer(&buffer);
-	m_apSourceVoice[label]->Start(0);
-
-	return S_OK;
-}
-
-//==================================================================================
-// 停止 (ラベル指定)
-//==================================================================================
-void CSound::Stop(LABEL label)
-{
-	// 範囲外のラベルは止められないので何もしない
-	if (label < 0 || label >= LABEL_MAX)
+	// ポーズ中やフェードしていないときは何もしない
+	if (m_bPause == true || m_fade == FADE_NONE)
 	{
 		return;
 	}
 
-	// 読み込めていない音は鳴っていないので何もしない
-	if (m_apSourceVoice[label] == nullptr)
+	// 再生中のBGMが無ければフェードを終える
+	if (IsValidIndex(m_nCurrentBGM) == false || m_vSound[m_nCurrentBGM].apVoice.empty())
 	{
+		m_fade = FADE_NONE;
 		return;
 	}
 
-	XAUDIO2_VOICE_STATE xa2state;
+	IXAudio2SourceVoice* pVoice = m_vSound[m_nCurrentBGM].apVoice[0];	// 再生中のBGMのボイス
 
-	// 再生状態を取得
-	m_apSourceVoice[label]->GetState(&xa2state);
+	// 経過フレームを進めて、フェードの進み具合(0.0～1.0)を求める
+	m_nFadeCount++;
+	float fRate = (float)m_nFadeCount / (float)m_nFadeFrame;
 
-	// 再生中なら、止めて残っているバッファを消す
-	if (xa2state.BuffersQueued != 0)
+	// 最後まで進んだら1.0で止める
+	if (fRate > 1.0f)
 	{
-		m_apSourceVoice[label]->Stop(0);
-		m_apSourceVoice[label]->FlushSourceBuffers();
+		fRate = 1.0f;
 	}
-}
 
-//==================================================================================
-// 停止 (全て)
-//==================================================================================
-void CSound::Stop(void)
-{
-	for (int nCntSound = 0; nCntSound < LABEL_MAX; nCntSound++)
+	// フェードインなら大きく、フェードアウトなら小さくしていく
+	if (m_fade == FADE_IN)
 	{
-		// 生成されているソースボイスだけ止める
-		if (m_apSourceVoice[nCntSound] != nullptr)
+		pVoice->SetVolume(fRate);
+	}
+	else
+	{
+		pVoice->SetVolume(1.0f - fRate);
+	}
+
+	// フェードが終わったら状態を戻す
+	if (fRate >= 1.0f)
+	{
+		// フェードアウトが終わったらBGMを止める
+		if (m_fade == FADE_OUT)
 		{
-			m_apSourceVoice[nCntSound]->Stop(0);
+			StopCurrentBGM();
+		}
+		m_fade = FADE_NONE;
+	}
+}
+
+//==================================================================================
+// 音の登録 (登録した番号を返す。読み込み済みならその番号を返す)
+//==================================================================================
+int CSound::Register(const char* pFileName, CATEGORY category)
+{
+	// ファイル名が無い、または種類が範囲外なら登録できない
+	if (pFileName == nullptr || category < 0 || category >= CATEGORY_MAX)
+	{
+		return -1;
+	}
+
+	//--- 読み込み済みか確認 ---//
+	for (int nCntSound = 0; nCntSound < (int)m_vSound.size(); nCntSound++)
+	{
+		// 同じファイルが登録済みなら、その番号を返す
+		if (m_vSound[nCntSound].fileName == pFileName)
+		{
+			return nCntSound;
+		}
+	}
+
+	//--- 新規で登録 ---//
+	SOUNDDATA sound;
+	sound.fileName = pFileName;
+	sound.category = category;
+	memset(&sound.wfx, 0, sizeof(WAVEFORMATEXTENSIBLE));
+	sound.nNextVoice = 0;
+
+	// 読み込みとボイスの生成。失敗しても枠は確保し、その音だけ鳴らさない
+	if (FAILED(LoadWave(&sound)) || FAILED(CreateVoices(&sound)))
+	{
+		// 読み込み失敗をデバッグ出力に表示
+		OutputDebugString("サウンドの読み込みに失敗：");
+		OutputDebugString(pFileName);
+		OutputDebugString("\n");
+
+		// 作りかけのボイスとデータを捨てる
+		ReleaseVoices(&sound);
+		sound.data.clear();
+	}
+
+	// 一覧に追加して番号を返す
+	m_vSound.push_back(std::move(sound));
+	return (int)m_vSound.size() - 1;
+}
+
+//==================================================================================
+// BGMの再生 (前のBGMは止める。nFadeFrameが1以上ならフェードイン)
+//==================================================================================
+HRESULT CSound::PlayBGM(int nIdx, int nFadeFrame)
+{
+	// 番号が無効なら再生できない
+	if (IsValidIndex(nIdx) == false)
+	{
+		return E_FAIL;
+	}
+
+	SOUNDDATA* pSound = &m_vSound[nIdx];		// 再生する音
+
+	// BGMとして登録されていない、または読み込めていない音は再生できない
+	if (pSound->category != CATEGORY_BGM || pSound->apVoice.empty())
+	{
+		return E_FAIL;
+	}
+
+	// 同じBGMがフェードアウト中でなく流れていれば、そのまま流し続ける
+	if (nIdx == m_nCurrentBGM && m_fade != FADE_OUT)
+	{
+		return S_OK;
+	}
+
+	// 前のBGMを止める
+	StopCurrentBGM();
+
+	IXAudio2SourceVoice* pVoice = pSound->apVoice[0];		// BGMのボイス
+
+	// フェードインするなら音量0から、しないなら最大音量で始める
+	if (nFadeFrame > 0)
+	{
+		pVoice->SetVolume(0.0f);
+		m_fade = FADE_IN;
+		m_nFadeFrame = nFadeFrame;
+		m_nFadeCount = 0;
+	}
+	else
+	{
+		pVoice->SetVolume(1.0f);
+		m_fade = FADE_NONE;
+	}
+
+	// 再生中のBGMとして覚える
+	m_nCurrentBGM = nIdx;
+
+	// 最初から再生 (ポーズ中なら再開したときに鳴る)
+	return StartVoice(pVoice, pSound);
+}
+
+//==================================================================================
+// BGMの停止 (nFadeFrameが1以上ならフェードアウトしてから止める)
+//==================================================================================
+void CSound::StopBGM(int nFadeFrame)
+{
+	// BGMが流れていなければ何もしない
+	if (IsValidIndex(m_nCurrentBGM) == false)
+	{
+		return;
+	}
+
+	// フェードアウトしないなら、すぐ止める
+	if (nFadeFrame <= 0)
+	{
+		StopCurrentBGM();
+		m_fade = FADE_NONE;
+		return;
+	}
+
+	// フェードアウトを始める (止めるのはUpdateで行う)
+	m_fade = FADE_OUT;
+	m_nFadeFrame = nFadeFrame;
+	m_nFadeCount = 0;
+}
+
+//==================================================================================
+// 効果音の再生 (同じ音をSE_VOICE_NUM個まで重ねて鳴らせる)
+//==================================================================================
+HRESULT CSound::PlaySE(int nIdx)
+{
+	// 番号が無効なら再生できない
+	if (IsValidIndex(nIdx) == false)
+	{
+		return E_FAIL;
+	}
+
+	SOUNDDATA* pSound = &m_vSound[nIdx];		// 再生する音
+
+	// 効果音として登録されていない、または読み込めていない音は再生できない
+	if (pSound->category != CATEGORY_SE || pSound->apVoice.empty())
+	{
+		return E_FAIL;
+	}
+
+	// 順番にボイスを使い回す。全部鳴っていれば、一番古いものから鳴らし直す
+	IXAudio2SourceVoice* pVoice = pSound->apVoice[pSound->nNextVoice];
+	pSound->nNextVoice = (pSound->nNextVoice + 1) % (int)pSound->apVoice.size();
+
+	// 最初から再生
+	return StartVoice(pVoice, pSound);
+}
+
+//==================================================================================
+// 効果音を全て停止
+//==================================================================================
+void CSound::StopSE(void)
+{
+	for (auto& sound : m_vSound)
+	{
+		// BGMは止めない
+		if (sound.category != CATEGORY_SE)
+		{
+			continue;
+		}
+
+		// 効果音のボイスを全て止める
+		for (auto pVoice : sound.apVoice)
+		{
+			StopVoice(pVoice);
 		}
 	}
 }
 
 //==================================================================================
+// 全ての音を停止
+//==================================================================================
+void CSound::StopAll(void)
+{
+	// BGMをすぐ止めてから、効果音も止める
+	StopBGM(0);
+	StopSE();
+}
+
+//==================================================================================
+// ポーズ (鳴っている位置を保ったまま止める)
+//==================================================================================
+void CSound::Pause(void)
+{
+	// すでにポーズ中なら何もしない
+	if (m_bPause == true)
+	{
+		return;
+	}
+
+	// 全てのボイスを一時停止 (バッファは消さないので、再開すると続きから鳴る)
+	for (auto& sound : m_vSound)
+	{
+		for (auto pVoice : sound.apVoice)
+		{
+			pVoice->Stop(0);
+		}
+	}
+
+	m_bPause = true;
+}
+
+//==================================================================================
+// ポーズ解除 (止めた位置から再開)
+//==================================================================================
+void CSound::Resume(void)
+{
+	// ポーズ中でなければ何もしない
+	if (m_bPause == false)
+	{
+		return;
+	}
+
+	for (auto& sound : m_vSound)
+	{
+		for (auto pVoice : sound.apVoice)
+		{
+			XAUDIO2_VOICE_STATE state;
+			pVoice->GetState(&state);
+
+			// 鳴っている途中だったボイスだけ再開する
+			if (state.BuffersQueued != 0)
+			{
+				pVoice->Start(0);
+			}
+		}
+	}
+
+	m_bPause = false;
+}
+
+//==================================================================================
+// 種類ごとの音量設定 (0.0～1.0)
+//==================================================================================
+void CSound::SetVolume(CATEGORY category, float fVolume)
+{
+	// 種類が範囲外なら何もしない
+	if (category < 0 || category >= CATEGORY_MAX)
+	{
+		return;
+	}
+
+	// 0.0～1.0の範囲に収める
+	if (fVolume < 0.0f)
+	{
+		fVolume = 0.0f;
+	}
+	else if (fVolume > 1.0f)
+	{
+		fVolume = 1.0f;
+	}
+
+	m_afVolume[category] = fVolume;
+
+	// サブミックスボイスがあれば音量を反映する
+	if (m_apSubmixVoice[category] != nullptr)
+	{
+		m_apSubmixVoice[category]->SetVolume(fVolume);
+	}
+}
+
+//==================================================================================
+// 種類ごとの音量取得
+//==================================================================================
+float CSound::GetVolume(CATEGORY category)
+{
+	// 種類が範囲外なら0を返す
+	if (category < 0 || category >= CATEGORY_MAX)
+	{
+		return 0.0f;
+	}
+
+	return m_afVolume[category];
+}
+
+//==================================================================================
+// 番号が登録済みの音を指しているか
+//==================================================================================
+bool CSound::IsValidIndex(int nIdx)
+{
+	return nIdx >= 0 && nIdx < (int)m_vSound.size();
+}
+
+//==================================================================================
+// 再生中のBGMを止める
+//==================================================================================
+void CSound::StopCurrentBGM(void)
+{
+	// 再生中のBGMがあれば止める
+	if (IsValidIndex(m_nCurrentBGM) == true && m_vSound[m_nCurrentBGM].apVoice.empty() == false)
+	{
+		StopVoice(m_vSound[m_nCurrentBGM].apVoice[0]);
+	}
+
+	m_nCurrentBGM = -1;
+}
+
+//==================================================================================
+// ボイスを最初から再生
+//==================================================================================
+HRESULT CSound::StartVoice(IXAudio2SourceVoice* pVoice, const SOUNDDATA* pSound)
+{
+	XAUDIO2_BUFFER buffer;
+
+	// バッファの値設定 (BGMはループ、効果音は1回)
+	memset(&buffer, 0, sizeof(XAUDIO2_BUFFER));
+	buffer.AudioBytes = (UINT32)pSound->data.size();
+	buffer.pAudioData = pSound->data.data();
+	buffer.Flags = XAUDIO2_END_OF_STREAM;
+	buffer.LoopCount = (pSound->category == CATEGORY_BGM) ? XAUDIO2_LOOP_INFINITE : 0;
+
+	// 鳴っている途中なら止めて、残っているバッファを消す
+	StopVoice(pVoice);
+
+	// オーディオバッファを登録
+	HRESULT hr = pVoice->SubmitSourceBuffer(&buffer);
+
+	// 登録できなければ鳴らせないので終了する
+	if (FAILED(hr))
+	{
+		return hr;
+	}
+
+	// ポーズ中は鳴らさず、再開したときに鳴らす
+	if (m_bPause == true)
+	{
+		return S_OK;
+	}
+
+	// 再生
+	return pVoice->Start(0);
+}
+
+//==================================================================================
+// ボイスを止めてバッファを消す
+//==================================================================================
+void CSound::StopVoice(IXAudio2SourceVoice* pVoice)
+{
+	// ボイスが無ければ何もしない
+	if (pVoice == nullptr)
+	{
+		return;
+	}
+
+	XAUDIO2_VOICE_STATE state;
+	pVoice->GetState(&state);
+
+	// 再生中なら、止めて残っているバッファを消す
+	if (state.BuffersQueued != 0)
+	{
+		pVoice->Stop(0);
+		pVoice->FlushSourceBuffers();
+	}
+}
+
+//==================================================================================
+// ボイスの生成 (BGMは1つ、効果音はSE_VOICE_NUM個)
+//==================================================================================
+HRESULT CSound::CreateVoices(SOUNDDATA* pSound)
+{
+	// XAudio2が無いとボイスを作れない
+	if (m_pXAudio2 == nullptr)
+	{
+		return E_FAIL;
+	}
+
+	// 種類ごとのサブミックスボイスへ出力する設定
+	XAUDIO2_SEND_DESCRIPTOR send = { 0, m_apSubmixVoice[pSound->category] };
+	XAUDIO2_VOICE_SENDS sendList = { 1, &send };
+
+	int nNumVoice = (pSound->category == CATEGORY_BGM) ? 1 : SE_VOICE_NUM;		// 作るボイスの数
+
+	for (int nCntVoice = 0; nCntVoice < nNumVoice; nCntVoice++)
+	{
+		IXAudio2SourceVoice* pVoice = nullptr;
+
+		// ソースボイスの生成
+		HRESULT hr = m_pXAudio2->CreateSourceVoice(&pVoice, &(pSound->wfx.Format), 0, XAUDIO2_DEFAULT_FREQ_RATIO, NULL, &sendList, NULL);
+
+		// 生成できなければ終了する (作った分は呼び出し元で破棄する)
+		if (FAILED(hr))
+		{
+			return hr;
+		}
+
+		pSound->apVoice.push_back(pVoice);
+	}
+
+	return S_OK;
+}
+
+//==================================================================================
+// ボイスの破棄
+//==================================================================================
+void CSound::ReleaseVoices(SOUNDDATA* pSound)
+{
+	for (auto& pVoice : pSound->apVoice)
+	{
+		// ボイスがあれば止めて破棄する
+		if (pVoice != nullptr)
+		{
+			pVoice->Stop(0);
+			pVoice->DestroyVoice();
+			pVoice = nullptr;
+		}
+	}
+	pSound->apVoice.clear();
+}
+
+//==================================================================================
 // WAVEファイルの読み込み
 //==================================================================================
-HRESULT CSound::LoadWave(int nIdx)
+HRESULT CSound::LoadWave(SOUNDDATA* pSound)
 {
 	HRESULT hr;
 	DWORD dwChunkSize = 0;
 	DWORD dwChunkPosition = 0;
 	DWORD dwFiletype;
-	WAVEFORMATEXTENSIBLE wfx;
-	XAUDIO2_BUFFER buffer;
-
-	// バッファのクリア
-	memset(&wfx, 0, sizeof(WAVEFORMATEXTENSIBLE));
-	memset(&buffer, 0, sizeof(XAUDIO2_BUFFER));
 
 	// サウンドデータファイルを開く
-	HANDLE hFile = CreateFile(m_aSoundInfo[nIdx].pFilename, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	HANDLE hFile = CreateFile(pSound->fileName.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 
 	// ファイルが無ければ読み込めないので終了する
 	if (hFile == INVALID_HANDLE_VALUE)
@@ -304,7 +668,7 @@ HRESULT CSound::LoadWave(int nIdx)
 	}
 
 	// フォーマット情報を読み込む
-	hr = ReadChunkData(hFile, &wfx, dwChunkSize, dwChunkPosition);
+	hr = ReadChunkData(hFile, &pSound->wfx, dwChunkSize, dwChunkPosition);
 
 	// フォーマット情報が読めなければ終了する
 	if (FAILED(hr))
@@ -314,7 +678,7 @@ HRESULT CSound::LoadWave(int nIdx)
 	}
 
 	//--- オーディオデータの読み込み ---//
-	hr = CheckChunk(hFile, 'atad', &m_aSizeAudio[nIdx], &dwChunkPosition);
+	hr = CheckChunk(hFile, 'atad', &dwChunkSize, &dwChunkPosition);
 
 	// dataチャンクが無ければ鳴らす音が無いので終了する
 	if (hr != S_OK)
@@ -324,48 +688,18 @@ HRESULT CSound::LoadWave(int nIdx)
 	}
 
 	// オーディオデータの領域を確保して読み込む
-	m_apDataAudio[nIdx] = (BYTE*)malloc(m_aSizeAudio[nIdx]);
-
-	// 領域が確保できなければ終了する
-	if (m_apDataAudio[nIdx] == nullptr)
-	{
-		CloseHandle(hFile);
-		return E_OUTOFMEMORY;
-	}
-
-	hr = ReadChunkData(hFile, m_apDataAudio[nIdx], m_aSizeAudio[nIdx], dwChunkPosition);
+	pSound->data.resize(dwChunkSize);
+	hr = ReadChunkData(hFile, pSound->data.data(), dwChunkSize, dwChunkPosition);
 
 	// ファイルは読み終わったので閉じる
 	CloseHandle(hFile);
 
-	// オーディオデータが読めなければ確保した領域を開放して終了する
+	// オーディオデータが読めなければ終了する
 	if (FAILED(hr))
 	{
-		free(m_apDataAudio[nIdx]);
-		m_apDataAudio[nIdx] = nullptr;
+		pSound->data.clear();
 		return E_FAIL;
 	}
-
-	// ソースボイスの生成
-	hr = m_pXAudio2->CreateSourceVoice(&m_apSourceVoice[nIdx], &(wfx.Format));
-
-	// ソースボイスが無いと鳴らせないので、確保した領域を開放して終了する
-	if (FAILED(hr))
-	{
-		m_apSourceVoice[nIdx] = nullptr;
-		free(m_apDataAudio[nIdx]);
-		m_apDataAudio[nIdx] = nullptr;
-		return E_FAIL;
-	}
-
-	// バッファの値設定
-	buffer.AudioBytes = m_aSizeAudio[nIdx];
-	buffer.pAudioData = m_apDataAudio[nIdx];
-	buffer.Flags = XAUDIO2_END_OF_STREAM;
-	buffer.LoopCount = m_aSoundInfo[nIdx].nCntLoop;
-
-	// オーディオバッファの登録
-	m_apSourceVoice[nIdx]->SubmitSourceBuffer(&buffer);
 
 	return S_OK;
 }
