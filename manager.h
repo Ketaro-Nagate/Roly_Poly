@@ -34,6 +34,7 @@ class CObject3D;
 class CObjectX;
 class CObject2D;
 class CTexture;
+class CSound;
 
 //**********************************************************************************
 // マネージャークラス定義
@@ -56,6 +57,7 @@ public:
 	CScene* GetScene(void) { return m_pScene; }
 	CCamera* GetCamera(void) { return m_pCamera; }
 	CTexture* GetTexture(void) { return m_pTexture; }
+	CSound* GetSound(void) { return m_pSound; }
 	bool GetPause(void) { return m_bPause; }
 	void SetPause(bool bPause) { m_bPause = bPause; }
 
@@ -75,6 +77,7 @@ private:
 	CDebugProc* m_pDebugProc;			// デバッグ表示
 	CCamera* m_pCamera;					// カメラ
 	CTexture* m_pTexture;				// テクスチャ管理
+	CSound* m_pSound;					// サウンド管理
 
 	static bool m_bFade;				// フェード中か
 	CScene* m_pScene;					// 現在のシーン
