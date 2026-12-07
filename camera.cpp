@@ -425,13 +425,15 @@ void CCamera::PropSetting(CProp* pProp)
 		m_rot.x -= 0.1f;
 	}
 
-	if (pKey->GetPress(DIK_LSHIFT))
-	{
-		m_fOffset += 10.0f;
-	}
-
-	if (pKey->GetPress(DIK_RSHIFT))
+	// 9キーで注視点へ近づける。
+	if (pKey->GetPress(DIK_9))
 	{
 		m_fOffset -= 10.0f;
+	}
+
+	// 0キーで注視点から遠ざける。
+	if (pKey->GetPress(DIK_0))
+	{
+		m_fOffset += 10.0f;
 	}
 }

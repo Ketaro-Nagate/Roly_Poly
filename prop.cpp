@@ -20,17 +20,18 @@
 #include "object_cube.h"
 #include "player.h"
 #include "input.h"
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <cstdlib>
 #include "DebugProc.h"
+#include "util.h"
 
 //**********************************************************************************
 // マクロ定義
 //**********************************************************************************
 #define MAX_FILE	32			// 読み込めるファイル名の最大数
-
 
 //==================================================================================
 // コンストラクタ
@@ -43,6 +44,8 @@ CProp::CProp()
 	m_nCountDeath = 0;
 	m_bDebugPlacement = false;
 	m_bDebugDelete = false;
+	m_bDebugSelect = false;
+	m_bGroupSelectionActive = false;
 	m_pPlacementPreview = nullptr;
 	m_pDeletePreview = nullptr;
 	m_PlacementPos = NULL_D3DXVECTOR3;
@@ -68,6 +71,10 @@ void CProp::Unload(void)
     ReleaseDeletePreview();
     m_bDebugPlacement = false;
     m_bDebugDelete = false;
+    m_bDebugSelect = false;
+    m_bGroupSelectionActive = false;
+    m_vSelectedCube.clear();
+    m_vSelectedBall.clear();
     // オブジェクトのデータを保存する
     WriteSetData();
 
@@ -598,12 +605,16 @@ bool CProp::IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, flo
 }
 
 //==================================================================================
-// 範囲削除モードの更新
+// 削除範囲モードを更新する
 //==================================================================================
 bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
 {
     // 必要なオブジェクトが無ければ削除モードの更新をしない
     if (pPlayer == nullptr || pKey == nullptr) return false;
+
+    // Show that deletion mode owns the keyboard input and red area polygon.
+    CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
+    pDebug->PrintDebug("[設置] 削除モード：WASD範囲移動、Enter削除、Backspaceで配置へ\n");
 
     // 削除範囲をマップ上で水平に動かす
     const float moveSpeed = 5.0f;
@@ -754,7 +765,299 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
 }
 
 //==================================================================================
-// デバッグ用のモデル配置の更新
+// 複数選択範囲とグループ変形モードを更新する
+//==================================================================================
+bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
+{
+    // キーボード入力を取得できない場合は選択処理を中断する。
+    if (pKey == nullptr) return false;
+
+    CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
+    const int selectedModelCount = static_cast<int>(m_vSelectedCube.size() + m_vSelectedBall.size());
+    // Display the current editing mode and how many models are selected.
+    if (m_bGroupSelectionActive)
+    {
+        pDebug->PrintDebug("[設置] グループ変形モード：選択数=%d、WASD/Space/Ctrl移動、Q/E回転、3で選択へ\n", selectedModelCount);
+    }
+    else
+    {
+        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Enter追加、4で変形、3で終了（モデルは不透明）\n", selectedModelCount);
+    }
+
+    const bool snapMove = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);
+
+    // グループ確定前は選択ポリゴンを動かし、重なったモデルを調べる。
+    if (!m_bGroupSelectionActive)
+    {
+        const bool moveForward = snapMove ? pKey->GetTrigger(DIK_W) : pKey->GetPress(DIK_W);
+        const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
+        const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
+        const bool moveRight = snapMove ? pKey->GetTrigger(DIK_D) : pKey->GetPress(DIK_D);
+        const int moveX = static_cast<int>(moveRight) - static_cast<int>(moveLeft);
+        const int moveZ = static_cast<int>(moveForward) - static_cast<int>(moveBackward);
+
+        // 選択範囲をワールド座標上で移動する。
+        m_PlacementPos.x += 5.0f * moveX;
+        m_PlacementPos.z += 5.0f * moveZ;
+
+        // 選択ポリゴンを現在の選択位置に合わせる。
+        if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
+        {
+            m_pDeletePreview->SetPos(m_PlacementPos);
+        }
+
+        // 現在の範囲を調べる前に、前フレームのハイライトを戻す。
+        RestoreDeleteHighlights();
+
+        const bool selectNow = pKey->GetTrigger(DIK_RETURN);
+        for (size_t i = 0; i < m_vpCube.size(); ++i)
+        {
+            CCubeObject* pCube = m_vpCube[i];
+
+            // 空の要素や破棄済みのモデルは対象から外す。
+            if (pCube == nullptr || pCube->IsDead()) continue;
+
+            const D3DXVECTOR3* pPos = pCube->GetPos();
+
+            // 位置を取得できないモデルは対象から外す。
+            if (pPos == nullptr) continue;
+
+            const D3DXVECTOR2 size = pCube->GetSize();
+            // 選択ポリゴンと重ならないモデルは対象から外す。
+            if (!IsInsideDeleteArea(*pPos, size.x, size.y)) continue;
+
+            // Enterが押されたとき、重なっている立方体モデルを選択リストへ登録する。
+            const std::vector<CCubeObject*>::iterator selectedCube = std::find(m_vSelectedCube.begin(), m_vSelectedCube.end(), pCube);
+
+            // Enter toggles this overlapping cube in the selected set.
+            if (selectNow)
+            {
+                // Remove the cube if it was already selected.
+                if (selectedCube != m_vSelectedCube.end())
+                {
+                    m_vSelectedCube.erase(selectedCube);
+                }
+                // Add the cube when it was not selected yet.
+                else
+                {
+                    m_vSelectedCube.push_back(pCube);
+                }
+            }
+        }
+
+        for (size_t i = 0; i < m_vpBall.size(); ++i)
+        {
+            CBallObject* pBall = m_vpBall[i];
+
+            // 空の要素や破棄済みのモデルは対象から外す。
+            if (pBall == nullptr || pBall->IsDead()) continue;
+
+            const D3DXVECTOR3* pPos = pBall->GetPos();
+
+            // 位置を取得できないモデルは対象から外す。
+            if (pPos == nullptr) continue;
+
+            float radius = 100.0f;
+            const int modelIndex = pBall->GetModelIdx();
+
+            // 登録情報が有効な場合はモデル定義の半径を使う。
+            if (modelIndex >= 0 && modelIndex < static_cast<int>(m_vModelInfo.size()) &&
+                m_vModelInfo[modelIndex].type == PROP_MODEL_INFO::MODEL_BALL)
+            {
+                radius = m_vModelInfo[modelIndex].size.x;
+            }
+
+            // 選択ポリゴンと重ならない球モデルは対象から外す。
+            if (!IsInsideDeleteArea(*pPos, radius, radius)) continue;
+
+            // Enterが押されたとき、重なっている球モデルを選択リストへ登録する。
+            const std::vector<CBallObject*>::iterator selectedBall = std::find(m_vSelectedBall.begin(), m_vSelectedBall.end(), pBall);
+
+            // Enter toggles this overlapping ball in the selected set.
+            if (selectNow)
+            {
+                // Remove the ball if it was already selected.
+                if (selectedBall != m_vSelectedBall.end())
+                {
+                    m_vSelectedBall.erase(selectedBall);
+                }
+                // Add the ball when it was not selected yet.
+                else
+                {
+                    m_vSelectedBall.push_back(pBall);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // 選択モデル間の間隔を保ったまま、まとめて移動する。
+    const bool moveForward = snapMove ? pKey->GetTrigger(DIK_W) : pKey->GetPress(DIK_W);
+    const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
+    const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
+    const bool moveRight = snapMove ? pKey->GetTrigger(DIK_D) : pKey->GetPress(DIK_D);
+    const bool moveUp = snapMove ? pKey->GetTrigger(DIK_SPACE) : pKey->GetPress(DIK_SPACE);
+    const bool moveDown = snapMove ? pKey->GetTrigger(DIK_LCONTROL) : pKey->GetPress(DIK_LCONTROL);
+    const D3DXVECTOR3 moveDelta(
+        5.0f * (static_cast<int>(moveRight) - static_cast<int>(moveLeft)),
+        5.0f * (static_cast<int>(moveUp) - static_cast<int>(moveDown)),
+        5.0f * (static_cast<int>(moveForward) - static_cast<int>(moveBackward)));
+
+    for (size_t i = 0; i < m_vSelectedCube.size();)
+    {
+        CCubeObject* pCube = m_vSelectedCube[i];
+
+        // 別処理で破棄されたモデルを選択リストから外す。
+        if (pCube == nullptr || pCube->IsDead())
+        {
+            m_vSelectedCube.erase(m_vSelectedCube.begin() + i);
+            continue;
+        }
+
+        D3DXVECTOR3* pPos = pCube->GetPos();
+        // 有効な位置を持つモデルへ、このフレームの一括移動量を加える。
+        if (pPos != nullptr)
+        {
+            *pPos += moveDelta;
+            pCube->SetPos(*pPos);
+        }
+
+        ++i;
+    }
+
+    for (size_t i = 0; i < m_vSelectedBall.size();)
+    {
+        CBallObject* pBall = m_vSelectedBall[i];
+
+        // 別処理で破棄されたモデルを選択リストから外す。
+        if (pBall == nullptr || pBall->IsDead())
+        {
+            m_vSelectedBall.erase(m_vSelectedBall.begin() + i);
+            continue;
+        }
+
+        D3DXVECTOR3* pPos = pBall->GetPos();
+        // 有効な位置を持つモデルへ、このフレームの一括移動量を加える。
+        if (pPos != nullptr)
+        {
+            *pPos += moveDelta;
+            pBall->SetPos(*pPos);
+        }
+
+        ++i;
+    }
+
+    // 選択中のモデルがすべて破棄されたらグループ変形を終了する。
+    if (m_vSelectedCube.empty() && m_vSelectedBall.empty())
+    {
+        m_bGroupSelectionActive = false;
+        RestoreDeleteHighlights();
+        return true;
+    }
+
+    D3DXVECTOR3 groupCenter = NULL_D3DXVECTOR3;
+    int modelCount = 0;
+
+    // 移動後の選択グループの中心位置を求める。
+    for (size_t i = 0; i < m_vSelectedCube.size(); ++i)
+    {
+        D3DXVECTOR3* pPos = m_vSelectedCube[i]->GetPos();
+        // 位置を取得できない選択モデルは中心位置の計算から外す。
+        if (pPos == nullptr) continue;
+        groupCenter += *pPos;
+        ++modelCount;
+    }
+    for (size_t i = 0; i < m_vSelectedBall.size(); ++i)
+    {
+        D3DXVECTOR3* pPos = m_vSelectedBall[i]->GetPos();
+        // 位置を取得できない選択モデルは中心位置の計算から外す。
+        if (pPos == nullptr) continue;
+        groupCenter += *pPos;
+        ++modelCount;
+    }
+
+    // 有効なモデルがない場合はゼロ除算を避ける。
+    if (modelCount == 0) return true;
+
+    groupCenter /= static_cast<float>(modelCount);
+    m_PlacementPos = groupCenter;
+
+    const bool rotateLeft = snapMove ? pKey->GetTrigger(DIK_Q) : pKey->GetPress(DIK_Q);
+    const bool rotateRight = snapMove ? pKey->GetTrigger(DIK_E) : pKey->GetPress(DIK_E);
+    float rotationDelta = 0.0f;
+
+    // Shift中は45度ずつ回し、それ以外は連続回転する。
+    if (snapMove)
+    {
+        rotationDelta = 0.25f * D3DX_PI * (static_cast<int>(rotateRight) - static_cast<int>(rotateLeft));
+    }
+    else
+    {
+        rotationDelta = 0.02f * (static_cast<int>(rotateRight) - static_cast<int>(rotateLeft));
+    }
+
+    // 回転キーが押されていない場合は回転計算を省略する。
+    if (rotationDelta != 0.0f)
+    {
+        const float cosAngle = cosf(rotationDelta);
+        const float sinAngle = sinf(rotationDelta);
+
+        // 選択した立方体モデルをグループ中心の周りで回転する。
+        for (size_t i = 0; i < m_vSelectedCube.size(); ++i)
+        {
+            CCubeObject* pCube = m_vSelectedCube[i];
+            D3DXVECTOR3* pPos = pCube->GetPos();
+            D3DXVECTOR3* pRot = pCube->GetRot();
+            // 位置または回転を取得できないモデルは変形しない。
+            if (pPos == nullptr || pRot == nullptr) continue;
+
+            const float offsetX = pPos->x - groupCenter.x;
+            const float offsetZ = pPos->z - groupCenter.z;
+            pPos->x = groupCenter.x + offsetX * cosAngle + offsetZ * sinAngle;
+            pPos->z = groupCenter.z - offsetX * sinAngle + offsetZ * cosAngle;
+            pRot->y += rotationDelta;
+
+            // 回転角度を正規化してから描画側の変換へ反映する。
+            RotCorrection(pRot);
+            pCube->SetPos(*pPos);
+            // 当たり判定側の値を基底クラスの描画用変換へ同期する。
+            pCube->SetRot(*pRot);
+        }
+
+        // 選択した球モデルをグループ中心の周りで回転する。
+        for (size_t i = 0; i < m_vSelectedBall.size(); ++i)
+        {
+            CBallObject* pBall = m_vSelectedBall[i];
+            D3DXVECTOR3* pPos = pBall->GetPos();
+            D3DXVECTOR3* pRot = pBall->GetRot();
+            // 位置または回転を取得できないモデルは変形しない。
+            if (pPos == nullptr || pRot == nullptr) continue;
+
+            const float offsetX = pPos->x - groupCenter.x;
+            const float offsetZ = pPos->z - groupCenter.z;
+            pPos->x = groupCenter.x + offsetX * cosAngle + offsetZ * sinAngle;
+            pPos->z = groupCenter.z - offsetX * sinAngle + offsetZ * cosAngle;
+            pRot->y += rotationDelta;
+
+            // 回転角度を正規化してから描画側の変換へ反映する。
+            RotCorrection(pRot);
+            pBall->SetPos(*pPos);
+            // 当たり判定側の値を基底クラスの描画用変換へ同期する。
+            pBall->SetRot(*pRot);
+        }
+    }
+
+    // ポリゴンを移動後のグループ中心に合わせる。
+    if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
+    {
+        m_pDeletePreview->SetPos(m_PlacementPos);
+    }
+
+    return true;
+}
+//==================================================================================
+// デバッグ配置プレビューと操作を更新する
 //==================================================================================
 bool CProp::DebugPlacement(CPlayer* pPlayer)
 {
@@ -809,6 +1112,10 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         {
             m_bDebugPlacement = false;
             m_bDebugDelete = false;
+            m_bDebugSelect = false;
+            m_bGroupSelectionActive = false;
+            m_vSelectedCube.clear();
+            m_vSelectedBall.clear();
             RestoreDeleteHighlights();
             ReleaseDeletePreview();
 
@@ -823,7 +1130,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     if (!m_bDebugPlacement) return false;
 
     // Backspaceでモデル配置モードと範囲削除モードを切り替える
-    if (pKey->GetTrigger(DIK_BACK))
+    if (!m_bDebugSelect && pKey->GetTrigger(DIK_BACK))
     {
         if (m_bDebugDelete)
         {
@@ -875,8 +1182,102 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     }
 
     // 削除モード中は配置の操作を受け付けず、範囲とモデルだけ更新する
+    // 3キーで範囲選択に入り、もう一度押すと配置モードへ戻る。
+    // Key 3 enters selection mode, returns from transform to selection, or exits selection.
+    if (!m_bDebugDelete && pKey->GetTrigger(DIK_3))
+    {
+        if (!m_bDebugSelect)
+        {
+            // Hide the placement preview while the selection polygon is active.
+            ReleasePlacementPreview();
+            m_PlacementPos.y = 0.0f;
+            m_PlacementRot = NULL_D3DXVECTOR3;
+
+            // Release an earlier area polygon before creating a fresh one.
+            ReleaseDeletePreview();
+
+            // Create the translucent 100 by 100 selection polygon.
+            if (m_pDeletePreview == nullptr)
+            {
+                m_pDeletePreview = CObject3D_Hit::Create(
+                    m_PlacementPos,
+                    NULL_D3DXVECTOR3,
+                    D3DXVECTOR3(100.0f, 0.0f, 100.0f),
+                    nullptr);
+            }
+
+            // Return to placement if the polygon could not be created.
+            if (m_pDeletePreview == nullptr)
+            {
+                if (!CreatePlacementPreview())
+                {
+                    m_bDebugPlacement = false;
+                    CManager::GetManager()->GetCamera()->SwitchControl(false);
+                    pPlayer->SwitchControl(true);
+                    return false;
+                }
+            }
+            else
+            {
+                // Mark selection mode with a translucent cyan polygon.
+                m_pDeletePreview->SetColor(D3DXCOLOR(0.0f, 0.8f, 1.0f, 0.35f));
+                m_bDebugSelect = true;
+                m_bGroupSelectionActive = false;
+                m_vSelectedCube.clear();
+                m_vSelectedBall.clear();
+            }
+        }
+        else if (m_bGroupSelectionActive)
+        {
+            // Return to selection mode without moving the selected models.
+            m_bGroupSelectionActive = false;
+
+            // Restore the cyan selection polygon after group transformation.
+            if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
+            {
+                m_pDeletePreview->SetColor(D3DXCOLOR(0.0f, 0.8f, 1.0f, 0.35f));
+            }
+        }
+        else
+        {
+            // Clear the selected set and restore normal placement mode.
+            m_bDebugSelect = false;
+            m_bGroupSelectionActive = false;
+            m_vSelectedCube.clear();
+            m_vSelectedBall.clear();
+            RestoreDeleteHighlights();
+            ReleaseDeletePreview();
+            m_PlacementPos.y = pPlayer->GetPos().y;
+
+            // Recreate the placement preview after selection mode ends.
+            if (!CreatePlacementPreview())
+            {
+                m_bDebugPlacement = false;
+                CManager::GetManager()->GetCamera()->SwitchControl(false);
+                pPlayer->SwitchControl(true);
+                return false;
+            }
+        }
+    }
+
+    // Key 4 starts group transformation after at least one model was selected.
+    if (m_bDebugSelect && !m_bGroupSelectionActive && pKey->GetTrigger(DIK_4))
+    {
+        // 選択済みモデルが1つ以上ある場合に変形モードへ切り替える。
+        if (!m_vSelectedCube.empty() || !m_vSelectedBall.empty())
+        {
+            m_bGroupSelectionActive = true;
+        }
+    }
+
+    // Update the active selection or transform mode before placement controls.
+    if (m_bDebugSelect) return UpdateSelectMode(pKey);
+    // Update deletion overlap and remove all models under the red polygon.
     if (m_bDebugDelete) return UpdateDeleteMode(pPlayer, pKey);
+    // 削除範囲と重なったモデルを確認して削除する。
     // 1で前のモデル、2で次のモデルを選択する。
+    // Display the active mode while the regular placement controls are in use.
+    pDebug->PrintDebug("[設置] 配置モード：1/2モデル選択、3複数選択、Backspace削除\n");
     const bool previousModel = pKey->GetTrigger(DIK_1);
     const bool nextModel = pKey->GetTrigger(DIK_2);
 
@@ -911,7 +1312,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
 
     const float moveSpeed = 5.0f;
     const float moveStep = 5.0f;
-    const bool snapMove = pKey->GetPress(DIK_TAB);
+    const bool snapMove = (pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT));
     const bool moveForward = snapMove ? pKey->GetTrigger(DIK_W) : pKey->GetPress(DIK_W);
     const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
     const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
@@ -919,19 +1320,19 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     const bool moveUp = snapMove ? pKey->GetTrigger(DIK_SPACE) : pKey->GetPress(DIK_SPACE);
     const bool moveDown = snapMove ? pKey->GetTrigger(DIK_LCONTROL) : pKey->GetPress(DIK_LCONTROL);
 
-    // Tab中は各軸を移動方向の次の5.0刻みへ進め、通常時は押している間だけ連続移動する。
+    // Shift中は各軸を移動方向の次の5.0刻みへ進め、通常時は押している間だけ連続移動する。
     const auto moveAxis = [snapMove, moveSpeed, moveStep](float& position, int direction)
     {
         // 反対方向の入力が同時に押された軸は移動させない。
         if (direction == 0) return;
 
-        // Tab中は押した方向にある次の5.0刻みへ位置を揃える。
+        // Shift中は押した方向にある次の5.0刻みへ位置を揃える。
         if (snapMove)
         {
             const float stepIndex = position / moveStep;
             position = (direction > 0 ? floorf(stepIndex) + 1.0f : ceilf(stepIndex) - 1.0f) * moveStep;
         }
-        // Tabを押していない間は従来どおり毎フレーム移動する。
+        // Shiftを押していない間は従来どおり毎フレーム移動する。
         else
         {
             position += moveSpeed * direction;
@@ -942,11 +1343,11 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     moveAxis(m_PlacementPos.y, static_cast<int>(moveUp) - static_cast<int>(moveDown));
     moveAxis(m_PlacementPos.z, static_cast<int>(moveForward) - static_cast<int>(moveBackward));
 
-    const bool snapRotation = pKey->GetPress(DIK_TAB);
+    const bool snapRotation = (pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT));
     const bool rotateLeft = snapRotation ? pKey->GetTrigger(DIK_Q) : pKey->GetPress(DIK_Q);
     const bool rotateRight = snapRotation ? pKey->GetTrigger(DIK_E) : pKey->GetPress(DIK_E);
 
-    // Tabを押していないときは、Q/Eの連続回転を維持する。
+    // Shiftを押していないときは、Q/Eの連続回転を維持する。
     if (!snapRotation)
     {
         const float rotationSpeed = 0.02f;
@@ -956,7 +1357,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         // Eが押されている間だけ、右方向へ少しずつ回転させる。
         if (rotateRight) m_PlacementRot.y += rotationSpeed;
     }
-    // Tab中は押した方向の次の45度位置へスナップさせる。
+    // Shift中は押した方向の次の45度位置へスナップさせる。
     else
     {
         const int rotationDirection = (rotateRight ? 1 : 0) - (rotateLeft ? 1 : 0);
@@ -1010,6 +1411,9 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     }
 
     // 計算した位置と角度をプレビューへ反映する。
+    // Keep every preview rotation component in the project-standard angle range.
+    RotCorrection(&m_PlacementRot);
+
     m_pPlacementPreview->SetPos(m_PlacementPos);
     m_pPlacementPreview->SetRot(m_PlacementRot);
 
@@ -1022,7 +1426,6 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     pDebug->PrintDebug("//===============プレビュー表示=============//\n");
     pDebug->PrintDebug("POS : X / %f \nY / %f \nZ / %f\n", m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z);
     pDebug->PrintDebug("ROT.y : %f\n",m_PlacementRot.y);
-
 
     return true;
 #else

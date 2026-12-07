@@ -161,11 +161,6 @@ HRESULT CPlayer::Init(void)
 		m_pOrbit = COrbit::Create(&m_pos, 10.0f, 10.0f, BLUE, D3DXCOLOR(0.0f, 0.0f, 0.0f, 1.0f), 2, 0);
 	}
 
-	/*if (m_Particle == nullptr)
-	{
-		m_Particle = CModelParticle::Create(&m_pos, D3DXCOLOR(0.0f, 0.0f, 0.0f, 1.0f), 4);
-	}*/
-
 	return S_OK;
 }
 
@@ -304,25 +299,6 @@ void CPlayer::Update(void)
 	//-------- 移動処理 --------//
 	Move();
 
-	// 補正確度を求める
-	float fRotDiff = RotCorrection(m_rotDest.y - m_rot.y);
-
-	// 角度補正
-	if (fRotDiff >= D3DX_PI / 1.05f || fRotDiff <= -D3DX_PI / 1.05f)
-	{
-		// 角度差が180度以上なら即座に変更
-		m_rot.y = m_rotDest.y;
-		m_fValueRot *= -1.0f;
-	}
-	else
-	{
-		// それ以外は徐々に近づける
-		m_rot.y = RotFollow(m_rotDest.y, m_rot.y, 0.03f);
-	}
-
-	//--- 移動 ---//
-	m_pos += m_move;
-
 	//==========================//
 	//------- 死亡時処理 -------//
 	if (m_state == STATE_DEATH)
@@ -361,9 +337,6 @@ void CPlayer::Update(void)
 	pDebugProc->PrintDebug("-----------プレイヤー操作-----------\n");
 	pDebugProc->PrintDebug("移動 / WASD\n");
 	pDebugProc->PrintDebug("ジャンプ / SPACE\n");
-
-	// 行動範囲制限
-	MotionRange();
 
 	//========================
 	// 強制床処理
@@ -574,6 +547,25 @@ void CPlayer::Move(void)
 		// 移動確認・偽
 		m_bRun = false;
 	}
+
+	// 補正確度を求める
+	float fRotDiff = RotCorrection(m_rotDest.y - m_rot.y);
+
+	// 角度補正
+	if (fRotDiff >= D3DX_PI / 1.05f || fRotDiff <= -D3DX_PI / 1.05f)
+	{
+		// 角度差が180度以上なら即座に変更
+		m_rot.y = m_rotDest.y;
+		m_fValueRot *= -1.0f;
+	}
+	else
+	{
+		// それ以外は徐々に近づける
+		m_rot.y = RotFollow(m_rotDest.y, m_rot.y, 0.03f);
+	}
+
+	//--- 移動 ---//
+	m_pos += m_move;
 }
 
 //==================================================================================
