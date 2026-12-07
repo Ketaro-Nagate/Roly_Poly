@@ -285,6 +285,23 @@ void CManager::Update(void)
 		m_bPause ^= true;
 	}
 
+	//--- サウンド更新 ---//
+	if (m_pSound != nullptr)
+	{
+		// ポーズ状態がサウンドとずれていれば、音も一時停止・再開する
+		if (m_bPause == true && m_pSound->IsPause() == false)
+		{
+			m_pSound->Pause();
+		}
+		else if (m_bPause == false && m_pSound->IsPause() == true)
+		{
+			m_pSound->Resume();
+		}
+
+		// BGMのフェードを進める
+		m_pSound->Update();
+	}
+
 
 }
 
@@ -349,7 +366,11 @@ void CManager::SetMode(CScene::MODE mode)
 	// フェードオン
 	//m_bFade = true;
 
-	// サウンド停止
+	// サウンドが使えれば、前のシーンの効果音を止める (BGMは次のシーンで切り替える)
+	if (m_pSound != nullptr)
+	{
+		m_pSound->StopSE();
+	}
 
 	// 現在のモードの破棄
 	if (m_pScene != nullptr)
