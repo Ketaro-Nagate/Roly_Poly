@@ -14,6 +14,7 @@
 #include "object3D.h"
 #include "texture.h"
 #include "scene.h"
+#include "sound.h"
 
 #include "player.h"
 #include "prop.h"
@@ -47,6 +48,7 @@ CManager::CManager()
 	m_pCamera = nullptr;
 	m_pScene = nullptr;
 	m_pTexture = nullptr;
+	m_pSound = nullptr;
 
 	m_nScore = 0;
 	m_nTimeLimit = 0;
@@ -98,6 +100,20 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		m_pTexture->Register("data\\TEXTURE\\ranking_5_000.png");		// 順位表示_5
 		m_pTexture->Register("data\\TEXTURE\\bg.png");					// ランキング背景
 		m_pTexture->Register("data\\TEXTURE\\number001.png");
+	}
+
+	//--- サウンドインスタンス生成・初期化 ---//
+	if (m_pSound == nullptr)
+	{
+		// サウンドを生成
+		m_pSound = new CSound;
+
+		// 音が鳴らなくてもゲームは遊べるので、初期化に失敗したらサウンドだけ破棄して続ける
+		if (FAILED(m_pSound->Init(hWnd)))
+		{
+			delete m_pSound;
+			m_pSound = nullptr;
+		}
 	}
 
 	//--- キーボードインスタンス生成・初期化 ---//
@@ -160,6 +176,17 @@ void CManager::Uninit(void)
 		m_pScene->Uninit();
 		delete m_pScene;
 		m_pScene = nullptr;
+	}
+
+	// シーン終了後に、鳴っている音を止めてサウンドを破棄する
+	if (m_pSound != nullptr)
+	{
+		// サウンドの終了
+		m_pSound->Uninit();
+
+		// サウンドのインスタンスを破棄
+		delete m_pSound;
+		m_pSound = nullptr;
 	}
 
 	// シーン終了後に残った管理対象だけを解放する。
