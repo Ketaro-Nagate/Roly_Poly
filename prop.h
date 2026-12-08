@@ -58,6 +58,7 @@ public:
 	void LoadProp(std::istream& readfile);
 	void WriteSetData(void);
 	bool DebugPlacement(CPlayer* pPlayer); // デバッグ用のモデル配置を更新
+	void UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target); // 視点と対象の間にあるモデルを半透明にする
 
 	int GetCreateModel(void) { return m_nCntModel; }
 	void AddDeath(void) { m_nCountDeath++; }

@@ -13,6 +13,12 @@
 #include "effect.h"
 #include <random>
 
+//**********************************************************************************
+// マクロ定義
+//**********************************************************************************
+#define DEFAULT_EMIT_NUM	(2)			// 1フレームに出す数の初期値
+#define DEFAULT_SPEED		(3.0f)		// 飛び散る速さの初期値
+
 //==================================================================================
 // コンストラクタ
 //==================================================================================
@@ -22,9 +28,17 @@ CParticle::CParticle()
 	m_col = WHITE;
 	m_fHeight = 0.0f;
 	m_fWidth = 0.0f;
-	m_nEffectlife = 1.0f;
+	m_nEffectlife = 1;
 	m_nTexIdx = 0;
 	m_ppos = nullptr;
+	m_bEmit = true;
+	m_nEmitNum = DEFAULT_EMIT_NUM;
+	m_fSpeed = DEFAULT_SPEED;
+	m_bUpOnly = true;
+	m_baseMove = NULL_D3DXVECTOR3;
+	m_offset = NULL_D3DXVECTOR3;
+	m_fGravity = 0.0f;
+	m_bShrink = false;
 }
 
 //==================================================================================
@@ -64,7 +78,7 @@ HRESULT CParticle::Init()
 //==================================================================================
 HRESULT CParticle::Init(D3DXVECTOR3* pos, float fWidth, float fHeight, D3DXCOLOR col, D3DXCOLOR colcorrection, int nLife, int texadress)
 {
-	// オービットの持ち主の位置を持つ
+	// パーティクルの持ち主の位置を持つ
 	m_ppos = pos;
 
 	// サイズ保存
@@ -75,8 +89,8 @@ HRESULT CParticle::Init(D3DXVECTOR3* pos, float fWidth, float fHeight, D3DXCOLOR
 	m_col = col;
 	m_cCorrection = colcorrection;
 
-	// 寿命
-	m_nEffectlife = nLife * 60;
+	// 寿命 (秒からフレームに変換)
+	SetLifeFrame(nLife * 60);
 
 	// テクスチャインデックス
 	m_nTexIdx = texadress;
@@ -89,17 +103,22 @@ HRESULT CParticle::Init(D3DXVECTOR3* pos, float fWidth, float fHeight, D3DXCOLOR
 //==================================================================================
 void CParticle::Uninit()
 {
-	// 全パーティクルを終了・削除
+	// 全ての粒を終了する
 	for (auto pEffect : m_vpEffect)
 	{
+		// 粒が残っていれば終了させる
 		if (pEffect != nullptr)
 		{
-			// パーティクルの終了処理
+			// 粒の終了処理
 			pEffect->Uninit();
 		}
 	}
 
-	m_vpEffect.clear();  // vector内の全要素を削除
+	// 終了させた粒は参照しないように全て外す
+	m_vpEffect.clear();
+
+	// 持ち主の位置も参照しないようにする
+	m_ppos = nullptr;
 
 	// 自身の消去
 	CObject::Release();
@@ -110,62 +129,69 @@ void CParticle::Uninit()
 //==================================================================================
 void CParticle::Update()
 {
-	// 更新毎にパーティクルを呼び出す
-	// 1. 非決定論的な乱数生成器でシード（種）を取得
-	std::random_device seed_gen;
-	// 2. メルセンヌ・ツイスタ法による疑似乱数エンジンを初期化
-	std::mt19937 engine(seed_gen());
-	// 3. 1から6までの「一様な整数」を生成する分布を定義
-	std::uniform_int_distribution<int> dist(-3, 3);
-
-	D3DXVECTOR3 Rand;
-	Rand.x = dist(engine);
-	Rand.y = dist(engine);
-	Rand.z = dist(engine);
-
-	if (Rand.y < 0)
+	// 終了済みなら、持ち主も消えている可能性があるので何もしない
+	if (IsDead() == true || m_ppos == nullptr)
 	{
-		Rand.y *= -1;
+		return;
 	}
 
-	CEffect* pEffect = CEffect::Create(*m_ppos, D3DXVECTOR3(Rand.x, Rand.y, Rand.z), m_fWidth, m_fHeight, m_col, m_nEffectlife, m_nTexIdx);
-	m_vpEffect.emplace_back(pEffect);
-	pEffect = CEffect::Create(*m_ppos, D3DXVECTOR3(Rand.z, Rand.y, Rand.x), m_fWidth, m_fHeight, m_col, m_nEffectlife, m_nTexIdx);
-	m_vpEffect.emplace_back(pEffect);
+	// 出す設定のときだけ新しい粒を出す
+	if (m_bEmit == true)
+	{
+		// 粒の生成
+		Emit();
+	}
 
-	// 全てのパーティクルの更新を行う
+	// 1フレームで変わる色と大きさを求める
+	D3DXCOLOR colStep = m_cCorrection / (float)m_nEffectlife;
+	float fWidthStep = m_fWidth / (float)m_nEffectlife;
+	float fHeightStep = m_fHeight / (float)m_nEffectlife;
+
+	// 全ての粒の更新を行う
 	for (auto it = m_vpEffect.begin(); it != m_vpEffect.end(); )
 	{
-		pEffect = *it;
+		CEffect* pEffect = *it;
 
-		// 色の補正
-		D3DXCOLOR* pCol = pEffect->GetColor();			// 色変数のポインタ取得
-		*pCol -= m_cCorrection / (float)m_nEffectlife;	// 補正量 / 寿命のフレーム数分色調補正
-
-		// サイズ更新
-		/*D3DXVECTOR2 size = pEffect->GetSize();			// サイズ取得
-		size.x -= m_fWidth / (float)m_nEffectlife;		// 拡縮前幅 / 寿命のフレーム数分拡縮
-		size.y -= m_fHeight / (float)m_nEffectlife;		// 拡縮前高
-
-		// サイズが０以下の場合、超えないようにする
-		if (size.x < 0.0f)
-			size.x = 0.0f;
-
-		if (size.y < 0.0f)
-			size.y = 0.0f;
-
-		pEffect->SetSize(size.x, size.y);*/
-
-		// 死亡フラグが立っていれば、消去
+		// 寿命が尽きた粒は終了させて外す
 		if (pEffect->GetDead())
 		{
+			// 粒の終了処理
 			pEffect->Uninit();
 			it = m_vpEffect.erase(it);
+			continue;
 		}
-		else
-		{// 死亡していない場合イテレータを進める
-			++it;
+
+		// 色を寿命に合わせて変えて、頂点に反映する
+		D3DXCOLOR col = *pEffect->GetColor() - colStep;
+		pEffect->SetColor(col);
+
+		// 小さくする設定なら、寿命に合わせて縮める
+		if (m_bShrink == true)
+		{
+			D3DXVECTOR2 size = pEffect->GetSize();
+			size.x -= fWidthStep;
+			size.y -= fHeightStep;
+
+			// 幅が0を下回ると裏返るので0で止める
+			if (size.x < 0.0f)
+			{
+				size.x = 0.0f;
+			}
+
+			// 高さも0を下回ると裏返るので0で止める
+			if (size.y < 0.0f)
+			{
+				size.y = 0.0f;
+			}
+
+			// 縮めた大きさを反映
+			pEffect->SetSize(size.x, size.y);
 		}
+
+		// 重力で落とす
+		pEffect->GetMove()->y -= m_fGravity;
+
+		++it;
 	}
 }
 
@@ -174,5 +200,68 @@ void CParticle::Update()
 //==================================================================================
 void CParticle::Draw()
 {
-	
+
+}
+
+//==================================================================================
+// 粒の寿命設定 (フレーム単位)
+//==================================================================================
+void CParticle::SetLifeFrame(int nFrame)
+{
+	// 寿命で割り算するので、最低1フレームにする
+	if (nFrame < 1)
+	{
+		nFrame = 1;
+	}
+
+	m_nEffectlife = nFrame;
+}
+
+//==================================================================================
+// 粒を出す
+//==================================================================================
+void CParticle::Emit(void)
+{
+	D3DXVECTOR3 pos = *m_ppos + m_offset;
+
+	for (int nCnt = 0; nCnt < m_nEmitNum; nCnt++)
+	{
+		// 飛び散る向きをランダムに決める
+		D3DXVECTOR3 move;
+		move.x = RandomRange(-m_fSpeed, m_fSpeed);
+		move.y = RandomRange(-m_fSpeed, m_fSpeed);
+		move.z = RandomRange(-m_fSpeed, m_fSpeed);
+
+		// 上にだけ飛ばす設定なら、下向きを上向きにする
+		if (m_bUpOnly == true && move.y < 0.0f)
+		{
+			move.y *= -1.0f;
+		}
+
+		// 全体の流れを足す
+		move += m_baseMove;
+
+		// 粒を生成して管理に加える
+		CEffect* pEffect = CEffect::Create(pos, move, m_fWidth, m_fHeight, m_col, m_nEffectlife, m_nTexIdx);
+		m_vpEffect.emplace_back(pEffect);
+	}
+}
+
+//==================================================================================
+// 範囲内のランダムな値
+//==================================================================================
+float CParticle::RandomRange(float fMin, float fMax)
+{
+	// 乱数生成器は毎回作ると重いので、最初の1回だけシードを決めて使い回す
+	static std::mt19937 engine(std::random_device{}());
+
+	// 範囲が逆なら作れないので最小値を返す
+	if (fMax <= fMin)
+	{
+		return fMin;
+	}
+
+	// 一様な実数の乱数を作る
+	std::uniform_real_distribution<float> dist(fMin, fMax);
+	return dist(engine);
 }

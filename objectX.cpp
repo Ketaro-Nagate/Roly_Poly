@@ -32,6 +32,9 @@ CObjectX::CObjectX()
 	m_pMesh = NULL;
 	m_bScaling = false;
 	m_fAlpha = 1.0f;
+	m_Scaling = D3DXVECTOR3(1.0f, 1.0f, 1.0f);
+	m_vtxMin = NULL_D3DXVECTOR3;
+	m_vtxMax = NULL_D3DXVECTOR3;
 }
 
 //==================================================================================
@@ -118,6 +121,9 @@ HRESULT CObjectX::Init(void)
 
 	}
 
+	// 半透明判定に使う、モデルを囲む箱を求める
+	ComputeBoundingBox();
+
 	return S_OK;
 }
 
@@ -160,6 +166,9 @@ HRESULT CObjectX::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, const char* pFileName)
 			m_vnTexIdx.push_back(-1);
 		}
 	}
+
+	// 半透明判定に使う、モデルを囲む箱を求める
+	ComputeBoundingBox();
 
 	return S_OK;
 }
@@ -363,4 +372,121 @@ void CObjectX::DrawScaling(D3DXVECTOR3 size)
 
 	// 描画後に深度書き込み設定を元へ戻す。
 	if (bTransparent) pDevice->SetRenderState(D3DRS_ZWRITEENABLE, dwZWriteEnable);
+}
+
+//==================================================================================
+//	モデルを囲む箱を求める (メッシュの全頂点から最小・最大を取る)
+//==================================================================================
+void CObjectX::ComputeBoundingBox(void)
+{
+	m_vtxMin = NULL_D3DXVECTOR3;
+	m_vtxMax = NULL_D3DXVECTOR3;
+
+	// メッシュが読み込めていなければ箱は作れない
+	if (m_pMesh == NULL)
+	{
+		return;
+	}
+
+	BYTE* pVtx = NULL;
+
+	// 頂点を読むために頂点バッファをロックし、できなければ箱は作らない
+	if (FAILED(m_pMesh->LockVertexBuffer(D3DLOCK_READONLY, (void**)&pVtx)))
+	{
+		return;
+	}
+
+	// 全頂点を囲む箱を求める
+	D3DXComputeBoundingBox((D3DXVECTOR3*)pVtx, m_pMesh->GetNumVertices(), D3DXGetFVFVertexSize(m_pMesh->GetFVF()), &m_vtxMin, &m_vtxMax);
+
+	// 頂点バッファのロックを解除
+	m_pMesh->UnlockVertexBuffer();
+}
+
+//==================================================================================
+//	線分がモデルの箱に当たっているか (fMarginだけ箱を大きくして判定する)
+//==================================================================================
+bool CObjectX::IsHitSegment(const D3DXVECTOR3& start, const D3DXVECTOR3& end, float fMargin)
+{
+	//--- 線分をモデル基準の座標に変換する ---//
+	D3DXMATRIX mtxWorld, mtxRot, mtxTrans, mtxInv;
+
+	// 描画と同じ順番 (拡縮→回転→位置) でワールドマトリックスを作る
+	D3DXMatrixIdentity(&mtxWorld);
+
+	// 拡縮して描画しているなら、拡縮も含める
+	if (m_bScaling == true)
+	{
+		D3DXMatrixScaling(&mtxWorld, m_Scaling.x, m_Scaling.y, m_Scaling.z);
+	}
+
+	D3DXMatrixRotationYawPitchRoll(&mtxRot, m_rot.y, m_rot.x, m_rot.z);
+	D3DXMatrixMultiply(&mtxWorld, &mtxWorld, &mtxRot);
+	D3DXMatrixTranslation(&mtxTrans, m_pos.x, m_pos.y, m_pos.z);
+	D3DXMatrixMultiply(&mtxWorld, &mtxWorld, &mtxTrans);
+
+	// 逆行列が作れなければ判定できない
+	if (D3DXMatrixInverse(&mtxInv, NULL, &mtxWorld) == NULL)
+	{
+		return false;
+	}
+
+	// 線分の始点・終点をモデル基準に変換
+	D3DXVECTOR3 localStart, localEnd;
+	D3DXVec3TransformCoord(&localStart, &start, &mtxInv);
+	D3DXVec3TransformCoord(&localEnd, &end, &mtxInv);
+
+	//--- 箱と線分の交差判定 (軸ごとに線分が箱の中にいる範囲を絞り込む) ---//
+	const float aStart[3] = { localStart.x, localStart.y, localStart.z };
+	const float aDir[3] = { localEnd.x - localStart.x, localEnd.y - localStart.y, localEnd.z - localStart.z };
+	const float aMin[3] = { m_vtxMin.x - fMargin, m_vtxMin.y - fMargin, m_vtxMin.z - fMargin };
+	const float aMax[3] = { m_vtxMax.x + fMargin, m_vtxMax.y + fMargin, m_vtxMax.z + fMargin };
+	float fEnter = 0.0f;		// 線分が箱に入る位置 (0が始点)
+	float fExit = 1.0f;			// 線分が箱から出る位置 (1が終点)
+
+	for (int nAxis = 0; nAxis < 3; nAxis++)
+	{
+		// この軸に沿って動かない線分なら、範囲の外にいた時点で当たらない
+		if (fabsf(aDir[nAxis]) < 0.0001f)
+		{
+			// 箱の範囲外にいるなら当たらない
+			if (aStart[nAxis] < aMin[nAxis] || aStart[nAxis] > aMax[nAxis])
+			{
+				return false;
+			}
+			continue;
+		}
+
+		// 箱の両面を通る位置を求める
+		float fT1 = (aMin[nAxis] - aStart[nAxis]) / aDir[nAxis];
+		float fT2 = (aMax[nAxis] - aStart[nAxis]) / aDir[nAxis];
+
+		// 入る側を小さい方にそろえる
+		if (fT1 > fT2)
+		{
+			float fTemp = fT1;
+			fT1 = fT2;
+			fT2 = fTemp;
+		}
+
+		// 全ての軸で箱の中にいる範囲だけ残す
+		if (fT1 > fEnter)
+		{
+			fEnter = fT1;
+		}
+
+		// 出る位置も早い方を残す
+		if (fT2 < fExit)
+		{
+			fExit = fT2;
+		}
+
+		// 入る前に出てしまうなら当たっていない
+		if (fEnter > fExit)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }

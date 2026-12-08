@@ -127,7 +127,7 @@ HRESULT CGame::Init(CScene::MODE mode)
 	//--- 残り時間の生成 ---//
 	if (m_pTimer == nullptr)
 	{
-		m_pTimer = CScore::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, 50.0f, 0.0f), 20.0f, 20.0f, 2);
+		m_pTimer = CScore::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, 50.0f, 0.0f), 40.0f, 40.0f, 2);
 		m_pTimer->SetColor(D3DXCOLOR(0.73f, 0.52f, 0.04f, 1.0f));
 		m_pTimer->AddScore(pManager->GetTimeLimit());
 	}
@@ -231,6 +231,20 @@ void CGame::Update(void)
 	m_pItemManager->Update();
 
 	m_pEnemyManager->Update();
+
+	//--- カメラとプレイヤーの間にあるモデルを半透明にする ---//
+	// 配置モード中は削除範囲の表示に透明度を使うので、半透明の処理は止める
+	if (!bPlacementMode && m_pProp != nullptr && m_pPlayer != nullptr)
+	{
+		CCamera* pCamera = pManager->GetCamera();
+
+		// カメラがあるときだけ、視点からプレイヤーまでの間を調べる
+		if (pCamera != nullptr)
+		{
+			// 間にあるモデルの透明度を更新
+			m_pProp->UpdateOcclusion(pCamera->GetPosV(), m_pPlayer->GetPos());
+		}
+	}
 
 	// 制限時間タイマー加算
 	// 配置プレビュー中はカウントダウンと時間切れによるシーン遷移を止める。

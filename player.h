@@ -25,6 +25,7 @@
 //==================================================================================
 class CObjectX;
 class CModelParticle;
+class CParticle;
 class CEnemy;
 
 //==================================================
@@ -58,6 +59,8 @@ public:
 	void SetState(STATE setstate) { m_state = setstate; }
 	void ResistKiller(CEnemy* pKiller) { m_pKiller = pKiller; }
 	void DeadProcessing(void);
+	void DriftBoost(void);
+	void UpdateDriftParticle(void);
 
 	D3DXVECTOR3 GetPos(void) { return m_pos; }
 	D3DXVECTOR3* GetPPos(void) { return &m_pos; }
@@ -71,6 +74,8 @@ public:
 	void SwitchControl(bool bControl) { m_bControl = bControl; }
 	STATE GetState(void) { return m_state; }
 	void UseGravity(bool bUse) { m_bGravity = bUse; }
+	bool IsDrift(void) { return m_bDrift; }
+	int GetDriftDir(void) { return m_nDriftDir; }
 
 private:
 	D3DXVECTOR3 m_pos;					// 位置
@@ -91,6 +96,11 @@ private:
 	STATE m_state;						// 状態
 	CEnemy* m_pKiller;					// 自身を殺害した敵を記憶
 	bool m_bControl;					// 操作可能か
+	float m_fRotMove;					// 実際に進む向き (ドリフト中は向きより遅れて曲がる)
+	bool m_bDrift;						// ドリフト中か
+	int m_nDriftCount;					// ドリフトを続けているフレーム数
+	int m_nDriftDir;					// ドリフト方向 (左-1 / 右1 / ドリフトしていない0)
+	int m_nExitCount;					// ドリフト後の立ち上がりの残りフレーム数
 
 	D3DXVECTOR3 m_rot;					// 角度
 	D3DXVECTOR3 m_rotDest;				// 目標角度
@@ -104,6 +114,7 @@ private:
 
 	COrbit* m_pOrbit;					// オービット
 	CModelParticle* m_Particle;			// パーティクル
+	CParticle* m_pDriftParticle;		// ドリフト中に出すパーティクル
 	int m_nDeathCount;					// 死亡カウント
 
 };

@@ -29,6 +29,7 @@ public:
 	void Draw(void);
 
 	bool GetDead(void) { return m_bDead; }
+	D3DXVECTOR3* GetMove(void) { return &m_move; }
 
 private:
 	D3DXVECTOR3 m_move;			// ˆÚ“®—Ê

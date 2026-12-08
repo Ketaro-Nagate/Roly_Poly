@@ -283,6 +283,26 @@ void CManager::Update(void)
 	if (m_pInputKeyboard->GetTrigger(DIK_P))
 	{
 		m_bPause ^= true;
+
+		// サウンドがあれば、ポーズに合わせて音を一時停止・再開する
+		if (m_pSound != nullptr)
+		{
+			// ポーズ中なら止め、解除なら続きから鳴らす
+			if (m_bPause == true)
+			{
+				m_pSound->Pause();
+			}
+			else
+			{
+				m_pSound->Resume();
+			}
+		}
+	}
+
+	// サウンドがあれば、BGMのフェードを進める
+	if (m_pSound != nullptr)
+	{
+		m_pSound->Update();
 	}
 
 

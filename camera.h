@@ -53,6 +53,8 @@ public:
 	void PlayerDead(CPlayer* pPlayer);
 	void ResetCamera(void);
 	void PropSetting(CProp* pProp);
+	float GetViewRot(void) { return m_rot.y + m_fDriftRot; }		// 実際に見ている向き (ドリフトのずれも含む)
+	void ResetDriftRot(void) { m_fDriftRot = 0.0f; }							// ドリフトのずれを解除
 
 private:
 	D3DXVECTOR3 m_posV;			// 視点
@@ -68,6 +70,7 @@ private:
 	D3DXVECTOR3 m_posRDest;		// 目的の注視点
 	D3DXVECTOR3 m_rotDest;		// 目的の角度
 	float m_fOffset;			// 対象と注視点の差
+	float m_fDriftRot;		// ドリフト中にドリフト方向へ向ける角度
 
 	bool m_bControl;			// カメラの操作モードに切り替え
 };

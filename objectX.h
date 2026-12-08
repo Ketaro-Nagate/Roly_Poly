@@ -45,8 +45,15 @@ public:
 	void SetScale(D3DXVECTOR3 scale) { m_Scaling = scale; }
 	void SwitchScaling(bool bScaling) { m_bScaling = bScaling; }
 	void SetAlpha(float alpha) { m_fAlpha = (alpha < 0.0f) ? 0.0f : ((alpha > 1.0f) ? 1.0f : alpha); }
+	float GetAlpha(void) { return m_fAlpha; }
+	bool IsHitSegment(const D3DXVECTOR3& start, const D3DXVECTOR3& end, float fMargin);	// 線分がモデルの箱に当たっているか
 
 private:
+	void ComputeBoundingBox(void);		// モデルを囲む箱を求める
+
+	D3DXVECTOR3 m_vtxMin;				// モデルを囲む箱の最小 (モデル基準)
+	D3DXVECTOR3 m_vtxMax;				// モデルを囲む箱の最大 (モデル基準)
+
 	LPD3DXMESH m_pMesh;					// メッシュ（頂点情報）へのポインタ
 	LPD3DXBUFFER m_pBuffMat;			// マテリアルへのポインタ
 	DWORD m_dwNumMat;					// マテリアルの数

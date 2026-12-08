@@ -32,6 +32,9 @@
 // マクロ定義
 //**********************************************************************************
 #define MAX_FILE	32			// 読み込めるファイル名の最大数
+#define OCCLUSION_ALPHA		(0.3f)		// カメラとプレイヤーの間にあるモデルの透明度
+#define OCCLUSION_FADE		(0.15f)		// 透明度が目標に近づく速さ (1フレーム)
+#define OCCLUSION_MARGIN	(10.0f)		// 間にあるかの判定で、モデルの箱を広げる量
 
 //==================================================================================
 // コンストラクタ
@@ -561,6 +564,50 @@ void CProp::ReleaseDeletePreview(void)
     // オブジェクトの終了処理で解放し、保持していた参照を消す
     m_pDeletePreview->Uninit();
     m_pDeletePreview = nullptr;
+}
+
+//==================================================================================
+// 視点(カメラ)と対象(プレイヤー)の間にあるモデルを半透明にする
+//==================================================================================
+void CProp::UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target)
+{
+    // 箱オブジェクトの透明度を、間にあるかどうかで少しずつ変える
+    for (size_t i = 0; i < m_vpCube.size(); ++i)
+    {
+        CCubeObject* pCube = m_vpCube[i];
+
+        // 空の要素と、破棄待ちのオブジェクトは無視する
+        if (pCube == nullptr || pCube->IsDead()) continue;
+
+        // 視点と対象を結ぶ線分に当たっていれば半透明、そうでなければ不透明を目指す
+        const float targetAlpha = pCube->IsHitSegment(eye, target, OCCLUSION_MARGIN) ? OCCLUSION_ALPHA : 1.0f;
+        float alpha = pCube->GetAlpha() + (targetAlpha - pCube->GetAlpha()) * OCCLUSION_FADE;
+
+        // ほぼ不透明に戻ったら、深度書き込みも戻るよう完全な不透明にする
+        if (alpha > 0.99f) alpha = 1.0f;
+
+        // 透明度の反映
+        pCube->SetAlpha(alpha);
+    }
+
+    // 球オブジェクトも同じように透明度を変える
+    for (size_t i = 0; i < m_vpBall.size(); ++i)
+    {
+        CBallObject* pBall = m_vpBall[i];
+
+        // 空の要素と、破棄待ちのオブジェクトは無視する
+        if (pBall == nullptr || pBall->IsDead()) continue;
+
+        // 視点と対象を結ぶ線分に当たっていれば半透明、そうでなければ不透明を目指す
+        const float targetAlpha = pBall->IsHitSegment(eye, target, OCCLUSION_MARGIN) ? OCCLUSION_ALPHA : 1.0f;
+        float alpha = pBall->GetAlpha() + (targetAlpha - pBall->GetAlpha()) * OCCLUSION_FADE;
+
+        // ほぼ不透明に戻ったら、深度書き込みも戻るよう完全な不透明にする
+        if (alpha > 0.99f) alpha = 1.0f;
+
+        // 透明度の反映
+        pBall->SetAlpha(alpha);
+    }
 }
 
 //==================================================================================

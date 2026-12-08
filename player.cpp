@@ -18,6 +18,7 @@
 #include <cmath>
 #include "effect_model.h"
 #include "particle_model.h"
+#include "particle.h"
 #include "enemy.h"
 #include "game.h"
 
@@ -40,9 +41,51 @@
 #define MAX_JUMP		(2)			// 着地までに何回までジャンプ出来るか
 #define GAMEEND_TIME	(240)		// 死亡カウント開始から遷移までの時間
 
+#define TURN_SPEED			(0.05f)		// 通常の旋回速度
+#define DRIFT_TURN_SPEED	(0.02f)		// ドリフト中の旋回速度 (自動でドリフト方向に曲がる)
+#define GRIP_FOLLOW			(0.3f)		// 通常時、進む向きが顔の向きに追いつく速さ
+#define DRIFT_TURN_TIGHT	(0.032f)	// ドリフト中に内側へ入力したときの旋回速度 (きつく曲がる)
+#define DRIFT_TURN_LOOSE	(0.008f)	// ドリフト中に外側へ入力したときの旋回速度 (ゆるく曲がる、0より大きく)
+#define DRIFT_SPEED_RATE	(0.8f)		// ドリフト中の速さの割合 (通常の速さに掛ける)
+#define DRIFT_FOLLOW		(0.04f)		// ドリフト中、進む向きが顔の向きに追いつく速さ (小さいほど滑る)
+#define DRIFT_RAMP_FRAME	(10)		// ドリフトに入ってから角度が付ききるまでの時間 (フレーム)
+#define DRIFT_EXIT_FOLLOW	(0.12f)		// ドリフト後の立ち上がり中、進む向きがカメラの方向に追いつく速さ
+#define DRIFT_EXIT_FRAME	(20)		// ドリフト後の立ち上がりの長さ (フレーム)
+
+#define DRIFT_BOOST_MIN		(30)		// 加速するのに必要なドリフト時間 (フレーム)
+#define DRIFT_BOOST_FULL	(120)		// 加速が最大になるドリフト時間 (フレーム)
+#define DRIFT_BOOST_MAX		(0.4f)		// ドリフト後の最大加速量 (回転量に加算)
+
+#define DRIFT_PARTICLE_SIZE		(8.0f)		// ドリフトの火花の大きさ
+#define DRIFT_PARTICLE_LIFE		(20)		// ドリフトの火花の寿命 (フレーム)
+#define DRIFT_PARTICLE_NUM		(3)			// ドリフトの火花を1フレームに出す数
+#define DRIFT_PARTICLE_SPEED	(2.0f)		// ドリフトの火花が飛び散る速さ
+#define DRIFT_PARTICLE_GRAVITY	(0.3f)		// ドリフトの火花にかかる重力
+#define DRIFT_PARTICLE_TRAIL	(0.3f)		// 火花が進行方向の後ろへ流れる割合
+#define DRIFT_COL_NONE		D3DXCOLOR(1.0f, 1.0f, 1.0f, 0.6f)	// 加速しない長さの火花の色
+#define DRIFT_COL_BOOST		D3DXCOLOR(1.0f, 0.5f, 0.1f, 1.0f)	// 加速する長さの火花の色
+#define DRIFT_COL_FULL		D3DXCOLOR(0.3f, 0.6f, 1.0f, 1.0f)	// 加速が最大の火花の色
+
 //**********************************************************************************
 //グローバル変数
 //**********************************************************************************
+
+//==================================================================================
+// ドリフトの効き具合 (入り始め0.0 → DRIFT_RAMP_FRAMEで1.0、途中は滑らかに増える)
+//==================================================================================
+static float CalcDriftRate(int nDriftCount)
+{
+	float fRate = (float)nDriftCount / (float)DRIFT_RAMP_FRAME;
+
+	// 時間が経ったら最大で止める
+	if (fRate > 1.0f)
+	{
+		fRate = 1.0f;
+	}
+
+	// 始めと終わりがなめらかになるように曲線にする
+	return fRate * fRate * (3.0f - 2.0f * fRate);
+}
 
 //==================================================================================
 // コンストラクタ
@@ -74,6 +117,12 @@ CPlayer::CPlayer()
 	m_state = STATE_NONE;
 	m_bControl = true;
 	m_nDeathCount = 0;
+	m_fRotMove = 0.0f;
+	m_bDrift = false;
+	m_nDriftCount = 0;
+	m_nDriftDir = 0;
+	m_nExitCount = 0;
+	m_pDriftParticle = nullptr;
 }
 
 //==================================================================================
@@ -155,6 +204,7 @@ HRESULT CPlayer::Init(void)
 	m_pos.z -= 2800.0f;
 	m_rot.y = D3DX_PI;;
 	m_rotDest = m_rot;
+	m_fRotMove = m_rot.y;
 
 	// オービット生成
 	if (m_pOrbit == nullptr)
@@ -203,6 +253,7 @@ HRESULT CPlayer::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot)
 	m_pos = pos;
 	m_rot = rot;
 	m_rotDest = rot;
+	m_fRotMove = rot.y;
 
 	D3DXMatrixIdentity(&m_mtxRot);
 
@@ -256,6 +307,13 @@ void CPlayer::Uninit(void)
 		m_Particle = nullptr;
 	}
 
+	// ドリフトのパーティクルは自分の位置を参照しているので、先に破棄する
+	if (m_pDriftParticle != nullptr)
+	{
+		m_pDriftParticle->Uninit();
+		m_pDriftParticle = nullptr;
+	}
+
 	CObject::Release();
 }
 
@@ -284,12 +342,28 @@ void CPlayer::Update(void)
 	{// 操作権確認
 		bMove = Control(pKey, pMouse, pCamera);
 	}
+	else
+	{
+		// 操作できない間はドリフトを解除する
+		m_bDrift = false;
+		m_nDriftCount = 0;
+		m_nDriftDir = 0;
+		m_nExitCount = 0;
+	}
 
 	//==========================//
 	//--- モデル回転量設定 ---//
 	if (bMove == true)
 	{// 目標回転速度に近づける
-		m_fValueRot += (m_fRotationSpeed - m_fValueRot) * m_fSensitivity;
+		float fTargetSpeed = m_fRotationSpeed;
+
+		// ドリフト中は目標の速さを下げて、少しずつ減速させる
+		if (m_bDrift == true)
+		{
+			fTargetSpeed *= DRIFT_SPEED_RATE;
+		}
+
+		m_fValueRot += (fTargetSpeed - m_fValueRot) * m_fSensitivity;
 	}
 	if (bMove == false)
 	{// 0に近づける
@@ -299,6 +373,10 @@ void CPlayer::Update(void)
 	//==========================//
 	//-------- 移動処理 --------//
 	Move();
+
+	//==========================//
+	//--- ドリフトのパーティクル ---//
+	UpdateDriftParticle();
 
 	//==========================//
 	//------- 死亡時処理 -------//
@@ -337,7 +415,9 @@ void CPlayer::Update(void)
 	pDebugProc->PrintDebug("回転感性 / %f (T + / G -)\n", m_fSensitivity);
 	pDebugProc->PrintDebug("-----------プレイヤー操作-----------\n");
 	pDebugProc->PrintDebug("移動 / WASD\n");
-	pDebugProc->PrintDebug("ジャンプ / SPACE\n");
+	pDebugProc->PrintDebug("ブレーキ / SPACE\n");
+	pDebugProc->PrintDebug("ドリフト / W + A or D + SPACE で開始、W + SPACE で継続、A/D で曲がり具合をきつく・ゆるく (SPACEを離すと加速)\n");
+	pDebugProc->PrintDebug("ドリフト中 / %d  時間 / %d\n", m_bDrift, m_nDriftCount);
 
 	//========================
 	// 強制床処理
@@ -467,23 +547,99 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	{
 		bMove = true;			// 移動判定TRUE
 	}
-	
-	if (pkey->GetPress(DIK_A))
-	{// A
-		m_rotDest.y -= 0.05f;
 
+	// ドリフト中は自動でドリフト方向に曲がり、A/Dで曲がり具合をきつく・ゆるくする
+	if (m_bDrift == true)
+	{
+		// ドリフト方向のキーが内側、逆のキーが外側
+		bool bIn = (m_nDriftDir < 0) ? pkey->GetPress(DIK_A) : pkey->GetPress(DIK_D);
+		bool bOut = (m_nDriftDir < 0) ? pkey->GetPress(DIK_D) : pkey->GetPress(DIK_A);
+		float fTurn = DRIFT_TURN_SPEED;
+
+		// 内側だけ押しているなら、きつく曲がる
+		if (bIn == true && bOut == false)
+		{
+			fTurn = DRIFT_TURN_TIGHT;
+		}
+		// 外側だけ押しているなら、ゆるく曲がる (逆には曲がらない)
+		else if (bOut == true && bIn == false)
+		{
+			fTurn = DRIFT_TURN_LOOSE;
+		}
+
+		// ドリフト方向へ向きを変える (左は-、右は+、入り始めは弱く徐々に強く)
+		m_rotDest.y += fTurn * (float)m_nDriftDir * CalcDriftRate(m_nDriftCount);
 	}
+	else
+	{
+		if (pkey->GetPress(DIK_A))
+		{// A
+			m_rotDest.y -= TURN_SPEED;
+		}
 
-	if (pkey->GetPress(DIK_D))
-	{// D
-		m_rotDest.y += 0.05f;
+		if (pkey->GetPress(DIK_D))
+		{// D
+			m_rotDest.y += TURN_SPEED;
+		}
 	}
 #endif // !CONTROL_1
 
-	//========= ブレーキ =========//
-	if (pkey->GetPress(DIK_SPACE))
+	//--- ドリフト ---//
+	bool bDriftInput = false;
+
+	// ドリフト中は W + SPACE を押している間続ける (A/Dは離してもよい)
+	if (m_bDrift == true)
 	{
-		m_fValueRot += (0.0f - m_fValueRot) * m_fSensitivity;
+		bDriftInput = pkey->GetPress(DIK_W) && pkey->GetPress(DIK_SPACE);
+	}
+	// ドリフトしていなければ、W + (A か D) + SPACE で始める
+	else
+	{
+		bDriftInput = pkey->GetPress(DIK_W) && (pkey->GetPress(DIK_A) || pkey->GetPress(DIK_D)) && pkey->GetPress(DIK_SPACE);
+	}
+
+	// ドリフトの入力があれば、ドリフトを始める・続ける
+	if (bDriftInput == true)
+	{
+		// ドリフトを始めた瞬間に押していた向きを、ドリフト方向として覚える
+		if (m_bDrift == false)
+		{
+			// Dだけ押していれば右、それ以外は左にドリフトする
+			if (pkey->GetPress(DIK_D) && !pkey->GetPress(DIK_A))
+			{
+				m_nDriftDir = 1;
+			}
+			else
+			{
+				m_nDriftDir = -1;
+			}
+
+			// 普段の旋回で目標角度が先に進みすぎていると入った瞬間に角度が付きすぎるので、今の向きから始める
+			m_rotDest.y = m_rot.y;
+		}
+
+		m_bDrift = true;
+		m_nDriftCount++;
+	}
+	else
+	{
+		// ドリフトをやめた瞬間なら、続けた時間に応じて加速する
+		if (m_bDrift == true)
+		{
+			// ドリフト終了時の加速
+			DriftBoost();
+		}
+
+		m_bDrift = false;
+		m_nDriftCount = 0;
+		m_nDriftDir = 0;
+
+		//========= ブレーキ =========//
+		// ドリフトしていないときのSPACEはブレーキにする
+		if (pkey->GetPress(DIK_SPACE))
+		{
+			m_fValueRot += (0.0f - m_fValueRot) * m_fSensitivity;
+		}
 	}
 
 	// 目標角度正規化
@@ -527,12 +683,51 @@ void CPlayer::Move(void)
 	//--- 移動 / 感性設定 ---//
 	// 移動量設定
 	float fMove = (m_fValueRot / DOUBLE_PI) * (m_fRadius * DOUBLE_PI);	// 移動量
-	m_move.x = fMove * -sinf(m_rot.y);
-	m_move.z = fMove * -cosf(m_rot.y);
+
+	// ドリフト中は進む向きがゆっくり追いつくので、横に滑りながら曲がる
+	float fFollow = GRIP_FOLLOW;
+	if (m_bDrift == true)
+	{
+		// 入り始めはグリップに近く、徐々にドリフトの滑りへ変える
+		float fRate = CalcDriftRate(m_nDriftCount);
+		fFollow = GRIP_FOLLOW + (DRIFT_FOLLOW - GRIP_FOLLOW) * fRate;
+
+		// ドリフトし直したら立ち上がりは終わり
+		m_nExitCount = 0;
+	}
+	// ドリフト後の立ち上がり中は、弧を描くようにゆっくり進む向きを合わせる
+	else if (m_nExitCount > 0)
+	{
+		fFollow = DRIFT_EXIT_FOLLOW;
+		m_nExitCount--;
+	}
+
+	// 進む向きを顔の向きに近づける
+	m_fRotMove = RotFollow(m_rot.y, m_fRotMove, fFollow);
+
+	// 進む向きに移動量を設定
+	m_move.x = fMove * -sinf(m_fRotMove);
+	m_move.z = fMove * -cosf(m_fRotMove);
 	m_move.y += (0.0f - m_move.y) * 0.2f;
 
 	// 移動方向設定
 	D3DXVECTOR3 NormalizeMove = VectorNormalize(m_move);
+
+	// ドリフト中は、移動はそのままで、モデルだけ曲がりたい向きへ転がす
+	if (m_bDrift == true)
+	{
+		// 回転量が負なら逆向きに転がっているので、向きも合わせる
+		float fSign = 1.0f;
+		if (fMove < 0.0f)
+		{
+			fSign = -1.0f;
+		}
+
+		// 進む向きから曲がりたい向き (目標角度) へ、入り始めは少しだけ・徐々に大きく転がる向きを寄せる
+		float fRollRot = m_fRotMove + RotCorrection(m_rotDest.y - m_fRotMove) * CalcDriftRate(m_nDriftCount);
+		NormalizeMove = D3DXVECTOR3(-sinf(fRollRot) * fSign, 0.0f, -cosf(fRollRot) * fSign);
+	}
+
 	m_vecAxis.x = NormalizeMove.z;
 	m_vecAxis.z = -NormalizeMove.x;
 
@@ -558,6 +753,9 @@ void CPlayer::Move(void)
 		// 角度差が180度以上なら即座に変更
 		m_rot.y = m_rotDest.y;
 		m_fValueRot *= -1.0f;
+
+		// 回転量を反転して同じ方向へ進み続けるので、進む向きも合わせる
+		m_fRotMove = m_rot.y;
 	}
 	else
 	{
@@ -567,6 +765,114 @@ void CPlayer::Move(void)
 
 	//--- 移動 ---//
 	m_pos += m_move;
+}
+
+//==================================================================================
+// ドリフト終了時の加速 (長くドリフトするほど強く加速する)
+//==================================================================================
+void CPlayer::DriftBoost(void)
+{
+	// 短いドリフトでは加速しない
+	if (m_nDriftCount < DRIFT_BOOST_MIN)
+	{
+		return;
+	}
+
+	// ドリフト時間から加速の割合を求める (最大1.0)
+	float fRate = (float)m_nDriftCount / (float)DRIFT_BOOST_FULL;
+	if (fRate > 1.0f)
+	{
+		fRate = 1.0f;
+	}
+
+	//--- 加速する向きをカメラの向いている方向にする ---//
+	CCamera* pCamera = CManager::GetManager()->GetCamera();
+
+	// 向きをカメラの方向にして、立ち上がりで進む向きを合わせる
+	// カメラがあれば、その見ている方向へ向きを揃える
+	if (pCamera != nullptr)
+	{
+		// カメラは自分の後ろから前を見ているので、カメラの角度の反対がプレイヤーの向き
+		float fRot = RotCorrection(pCamera->GetViewRot() + D3DX_PI);
+
+		// 逆向きに転がっていたなら、実際に進んでいる向きは反対なので進む向きも反対にする
+		if (m_fValueRot < 0.0f)
+		{
+			m_fRotMove = RotCorrection(m_fRotMove + D3DX_PI);
+		}
+
+		// 向きを揃えるので、逆向きに転がっていた分は正の向きに直す
+		m_fValueRot = fabsf(m_fValueRot);
+
+		// 顔の向きと目標の向きだけカメラの方向にし、進む向きは立ち上がりの間に少しずつ合わせる
+		m_rot.y = fRot;
+		m_rotDest.y = fRot;
+		m_nExitCount = DRIFT_EXIT_FRAME;
+
+		// カメラのドリフト分のずれは向きに含めたので、ずれを解除する
+		pCamera->ResetDriftRot();
+	}
+
+	// 回転量が負なら逆向きに転がっているので、加速も同じ向きに足す
+	float fSign = 1.0f;
+	if (m_fValueRot < 0.0f)
+	{
+		fSign = -1.0f;
+	}
+
+	// 回転量に加算する (Updateで通常の速度へ徐々に戻る)
+	m_fValueRot += DRIFT_BOOST_MAX * fRate * fSign;
+}
+
+//==================================================================================
+// ドリフトのパーティクル更新 (ドリフト中だけ足元から火花を出す)
+//==================================================================================
+void CPlayer::UpdateDriftParticle(void)
+{
+	// まだ無ければ、出さない状態でパーティクルを作っておく
+	if (m_pDriftParticle == nullptr)
+	{
+		// パーティクルの生成 (寿命は下でフレーム指定するので仮に1秒、色は寿命までに透明にする)
+		m_pDriftParticle = CParticle::Create(&m_pos, DRIFT_PARTICLE_SIZE, DRIFT_PARTICLE_SIZE, DRIFT_COL_NONE, D3DXCOLOR(0.0f, 0.0f, 0.0f, 1.0f), 1, 0);
+
+		// 足元から少しだけ跳ねて落ちる、小さくなって消える火花にする
+		m_pDriftParticle->SetEmit(false);
+		m_pDriftParticle->SetLifeFrame(DRIFT_PARTICLE_LIFE);
+		m_pDriftParticle->SetEmitNum(DRIFT_PARTICLE_NUM);
+		m_pDriftParticle->SetSpeed(DRIFT_PARTICLE_SPEED);
+		m_pDriftParticle->SetGravity(DRIFT_PARTICLE_GRAVITY);
+		m_pDriftParticle->SetShrink(true);
+		m_pDriftParticle->SetOffset(D3DXVECTOR3(0.0f, -m_fRadius * 0.9f, 0.0f));
+	}
+
+	// ドリフト中だけ出す
+	m_pDriftParticle->SetEmit(m_bDrift);
+
+	// ドリフトしていなければ色や流れを変える必要が無い
+	if (m_bDrift == false)
+	{
+		return;
+	}
+
+	// 進行方向の後ろへ流す
+	m_pDriftParticle->SetBaseMove(D3DXVECTOR3(-m_move.x, 0.0f, -m_move.z) * DRIFT_PARTICLE_TRAIL);
+
+	// ドリフト時間で色を変えて、加速の強さが分かるようにする
+	if (m_nDriftCount >= DRIFT_BOOST_FULL)
+	{
+		// 加速が最大
+		m_pDriftParticle->SetColor(DRIFT_COL_FULL);
+	}
+	else if (m_nDriftCount >= DRIFT_BOOST_MIN)
+	{
+		// 加速する
+		m_pDriftParticle->SetColor(DRIFT_COL_BOOST);
+	}
+	else
+	{
+		// まだ加速しない
+		m_pDriftParticle->SetColor(DRIFT_COL_NONE);
+	}
 }
 
 //==================================================================================

@@ -11,6 +11,7 @@
 // インクルードファイル
 //**********************************************************************************
 #include "main.h"
+#include <vector>
 
 //**********************************************************************************
 // クラス定義
@@ -21,47 +22,99 @@ public:
 	// サウンド一覧
 	typedef enum
 	{
-		LABEL_BGM000 = 0,		// BGM0
-		LABEL_BGM001,			// BGM1
-		LABEL_BGM002,			// BGM2
-		LABEL_SE_SHOT,			// 弾発射音
-		LABEL_SE_HIT,			// ヒット音
-		LABEL_SE_EXPLOSION,		// 爆発音
-		LABEL_SE_SHOT_1,		// Player弾発射音
-		LABEL_SE_HIT_1,			// 弾ヒット音
-		LABEL_SE_SELECT,		// 選択
+		LABEL_BGM_TITLE = 0,	// タイトルBGM
+		LABEL_BGM_GAME,			// ゲームBGM
+		LABEL_BGM_RANKING,		// ランキングBGM
+		LABEL_SE_DECIDE,		// 決定音
+		LABEL_SE_CURSOR,		// カーソル移動音
+		LABEL_SE_ITEM,			// アイテム取得音
+		LABEL_SE_DAMAGE,		// 被ダメージ音
 		LABEL_MAX
 	}LABEL;
+
+	// サウンドの種類 (種類ごとに音量を変えられる)
+	typedef enum
+	{
+		CATEGORY_BGM = 0,		// BGM (ループ再生・1つずつ鳴る)
+		CATEGORY_SE,			// SE (1回再生・重ねて鳴る)
+		CATEGORY_MAX
+	}CATEGORY;
 
 	CSound();
 	~CSound();
 
 	HRESULT Init(HWND hWnd);
 	void Uninit(void);
+	void Update(void);
+
+	//--- 再生・停止 ---//
 	HRESULT Play(LABEL label);
+	HRESULT PlayBGM(LABEL label, int nFadeFrame = 0);
+	void FadeOutBGM(int nFadeFrame);
 	void Stop(LABEL label);
 	void Stop(void);
+	bool IsPlaying(LABEL label);
+
+	//--- 一時停止・再開 ---//
+	void Pause(void);
+	void Resume(void);
+	bool IsPause(void) { return m_bPause; }
+
+	//--- 音量 (0.0f～1.0f) ---//
+	void SetMasterVolume(float fVolume);
+	float GetMasterVolume(void) { return m_fMasterVolume; }
+	void SetCategoryVolume(CATEGORY category, float fVolume);
+	float GetCategoryVolume(CATEGORY category);
 
 private:
-	// サウンド情報
+	// サウンドの設定
 	typedef struct
 	{
 		const char* pFilename;	// ファイル名
-		int nCntLoop;			// ループカウント(-1で無限ループ)
+		CATEGORY category;		// 種類
+		int nNumVoice;			// 同時に鳴らせる数
 	}SOUNDINFO;
 
+	// 再生用のボイス1つ分
+	typedef struct
+	{
+		IXAudio2SourceVoice* pSourceVoice;	// ソースボイス
+		bool bPause;						// 一時停止で止めたか
+	}VOICE;
+
+	// 読み込んだサウンド1つ分
+	typedef struct
+	{
+		std::vector<BYTE> aAudio;			// オーディオデータ
+		std::vector<VOICE> aVoice;			// 再生用ボイス (SEは重ね鳴らし用に複数)
+		int nNextVoice;						// 空きが無いときに次に上書きするボイス
+		float fFadeVolume;					// フェード中の音量
+		float fFadeTarget;					// フェードの目標音量
+		float fFadeStep;					// 1フレームのフェード量 (0でフェードなし)
+	}SOUNDDATA;
+
 	HRESULT LoadWave(int nIdx);
+	void ReleaseVoice(int nIdx);
+	void StopVoice(VOICE& voice);
+	bool IsVoicePlaying(const VOICE& voice);
+	void SetFadeVolume(int nIdx, float fVolume);
+	void StartFade(int nIdx, float fTarget, int nFadeFrame);
+	bool IsValidLabel(LABEL label);
+	static float ClampVolume(float fVolume);
 	static HRESULT CheckChunk(HANDLE hFile, DWORD format, DWORD* pChunkSize, DWORD* pChunkDataPosition);
 	static HRESULT ReadChunkData(HANDLE hFile, void* pBuffer, DWORD dwBuffersize, DWORD dwBufferoffset);
 
-	static const SOUNDINFO m_aSoundInfo[LABEL_MAX];		// 各サウンドのファイル名とループ設定
+	static const SOUNDINFO m_aSoundInfo[LABEL_MAX];		// 各サウンドのファイル名と設定
 
-	IXAudio2* m_pXAudio2;								// XAudio2オブジェクトへのインターフェイス
-	IXAudio2MasteringVoice* m_pMasteringVoice;			// マスターボイス
-	IXAudio2SourceVoice* m_apSourceVoice[LABEL_MAX];	// ソースボイス
-	BYTE* m_apDataAudio[LABEL_MAX];						// オーディオデータ
-	DWORD m_aSizeAudio[LABEL_MAX];						// オーディオデータサイズ
-	bool m_bInitCOM;									// COMライブラリを初期化できたか
+	IXAudio2* m_pXAudio2;									// XAudio2オブジェクトへのインターフェイス
+	IXAudio2MasteringVoice* m_pMasteringVoice;				// マスターボイス
+	std::vector<IXAudio2SubmixVoice*> m_apSubmixVoice;		// 種類ごとのサブミックスボイス (音量調整用)
+	std::vector<SOUNDDATA> m_aSound;						// 読み込んだサウンド
+	std::vector<float> m_aCategoryVolume;					// 種類ごとの音量
+	float m_fMasterVolume;									// 全体の音量
+	LABEL m_labelBGM;										// 再生中のBGM (無ければLABEL_MAX)
+	bool m_bPause;											// 一時停止中か
+	bool m_bInitCOM;										// COMライブラリを初期化できたか
 };
 
 #endif // !_SOUND_H_
