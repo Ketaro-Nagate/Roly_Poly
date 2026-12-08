@@ -68,6 +68,9 @@ public:
 	bool GetSetMode(void) { return m_bDebugPlacement; }
 	D3DXVECTOR3* GetPreviewPos(void) { return &m_PlacementPos; }
 
+	const std::vector<CCubeObject*>* GetCubes(void) const { return &m_vpCube; }	// 配置した箱オブジェクトの一覧
+	const std::vector<CBallObject*>* GetBalls(void) const { return &m_vpBall; }	// 配置した球オブジェクトの一覧
+
 private:
 	void ReleasePlacementPreview(void);			// 配置プレビューの破棄
 	bool CreatePlacementPreview(void);			// 配置プレビューの生成

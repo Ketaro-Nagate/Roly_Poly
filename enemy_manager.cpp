@@ -182,6 +182,9 @@ void CEnemyManager::LoadFile(void)
 			// アイテムの生成
 			if (label == "END_ENEMYSET")
 			{
+				// 何体目に読み込まれたかを登録番号にする (0から順番)
+				EnemyInfo.nIdx = static_cast<int>(m_vEnemyInfo.size());
+
 				// ここでセットパターンを登録する
 				m_vEnemyInfo.push_back(EnemyInfo);
 				continue;
@@ -217,10 +220,6 @@ void CEnemyManager::LoadFile(void)
 			else if (label == "INTERVAL")
 			{// 位置を読み込み
 				iss >> EnemyInfo.nInterval;
-			}
-			else if (label == "ID")
-			{// インデックスを読み込み
-				iss >> EnemyInfo.nIdx;
 			}
 		}
 	}

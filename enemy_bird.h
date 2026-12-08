@@ -60,10 +60,14 @@ public:
 	bool Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos);
 	void PredationPlayer(CPlayer* pPlayer);
 	bool MotionRange(void);
+	D3DXVECTOR3* GetHitPosition(void) override;	// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (モデルの位置)
 
 private:
 	void StartTurn(float fAngle);	// 指定した角度だけ曲がり始める
 	void UpdateTurn(void);			// 曲がっている途中の回転
+	void SyncModelRot(void);		// モデルの向きを進んでいる向きに合わせる
+	void SyncSearchPosition(void);	// 探索中、モデルと警告ポリゴンの横の位置を敵そのものの位置に合わせる
+	D3DXVECTOR3 PushOutModel(void);	// モデルの位置で敵同士・マップのオブジェクトと判定して押し出す (押し出した量を返す)
 	CObject3D* m_pWarning;	// 警告表示ポリゴンへのポインタ
 	CObjectX* m_pBird;		// モデルへのポインタ
 	float m_fSize;			// 警告テクスチャの大きさ(攻撃の範囲)
@@ -71,7 +75,13 @@ private:
 	float m_fHitRange;		// 攻撃の範囲
 	STATE m_state;			// 状態
 
-	D3DXVECTOR3 m_offpos;	// 位置のオフセット
+	D3DXVECTOR3 m_offpos;	// 回るときの中心 (回り始めた位置)
+	bool m_bRotationStart;	// 回り始めたか (中心を決めたか)
+	float m_fRotationRadius;	// 今の回る半径 (回り始めに少しずつ広がる)
+	D3DXVECTOR3 m_boxStartPos;	// 四角に回るときの始点 (回り始めた位置)
+	float m_fBoxStartRot;	// 四角に回り始めたときの向き
+	int m_nBoxCorner;		// 1周の中で曲がった角の数
+	bool m_bBoxStart;		// 四角に回り始めたか (始点を決めたか)
 	D3DXVECTOR2 m_move;		// 移動量
 	int m_nMoveCount;		// 移動時間カウント
 	int m_nTurnInterval;		// ターンまでの時間

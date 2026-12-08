@@ -23,6 +23,10 @@
 #define UTURN_FRAME			(120)				// 移動中Uターンするまでの長さ
 #define POLYGON_SIZE		(200.0f)			// 警告ポリゴンのサイズ
 #define BIRD_TURN_SPEED		(0.05f)				// 曲がるときの1フレームの回転量
+#define ROTATION_RADIUS		(200.0f)			// 回るときの半径
+#define ROTATION_SPREAD_FRAME	(60)			// 回り始めに半径が広がりきるまでの時間 (フレーム)
+#define BIRD_BODY_RADIUS	(40.0f)			// 敵同士・マップのオブジェクトと当たるときの半径
+											// (壁際のプレイヤーは壁から25、捕まえる距離は 10+25=35 なので、壁際でも届くよう 25+35=60 より小さくする)
 
 //==================================================================================
 // コンストラクタ
@@ -41,6 +45,12 @@ CEnemyBird::CEnemyBird()
 	m_fTurnRemain = 0.0f;
 	m_sType = STYPE_BOX;
 	m_offpos = NULL_D3DXVECTOR3;
+	m_bRotationStart = false;
+	m_fRotationRadius = 0.0f;
+	m_boxStartPos = NULL_D3DXVECTOR3;
+	m_fBoxStartRot = 0.0f;
+	m_nBoxCorner = 0;
+	m_bBoxStart = false;
 }
 
 //==================================================================================
@@ -101,6 +111,9 @@ HRESULT CEnemyBird::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 move, int
 	// 当たり判定のサイズ設定
 	m_fHitRange = m_fSize * 0.4f;
 
+	// 敵同士・マップのオブジェクトと当たるときの半径を設定
+	SetRadius(BIRD_BODY_RADIUS);
+
 	// モデルを大きくする
 	m_pBird->SetScale(D3DXVECTOR3(3.0f, 3.0f, 3.0f));
 	m_pBird->SwitchScaling(true);
@@ -147,8 +160,23 @@ void CEnemyBird::Update(void)
 			Search_Box();
 		}
 
-		// 角度同機
-		m_pBird->GetRotation()->y = GetRotation()->y;
+		// モデル・警告ポリゴンの位置を、敵そのものの位置に合わせる
+		SyncSearchPosition();
+
+		// モデルの位置で敵同士・マップのオブジェクトとの当たり判定をして、押し出された量を受け取る
+		D3DXVECTOR3 push = PushOutModel();
+
+		// 押し出された分だけ、敵そのものの位置と回る・四角の基準の位置もずらす
+		// (基準の位置をずらさないと、次のフレームで元の位置に戻ってめり込む)
+		*GetPosition() += push;
+		m_offpos += push;
+		m_boxStartPos += push;
+
+		// ずらした位置にモデル・警告ポリゴンを合わせ直す
+		SyncSearchPosition();
+
+		// モデルの向きを進んでいる向きに合わせる (どの動き方でも共通)
+		SyncModelRot();
 
 		// プレイヤーとの当たり判定
 		if (Collision(pPlayer->GetPPos(), pPlayer->GetRadius(), GetPosition()))
@@ -161,6 +189,12 @@ void CEnemyBird::Update(void)
 	{
 		// プレイヤーを追っかけて捕まえる
 		PredationPlayer(pPlayer);
+
+		// まだ捕まえていなければ、追いかけているモデルもめり込まないよう押し出す
+		if (m_state == STATE_PREDATION)
+		{
+			PushOutModel();
+		}
 	}
 	else if (m_state == STATE_LEAVE)				//--- 退場状態 ---//
 	{
@@ -178,6 +212,18 @@ void CEnemyBird::Update(void)
 		// 敵の位置をモデルと同機
 		*GetPosition() = *m_pBird->GetPosition();
 	}
+
+	// 回る動きをしていない間は、次に回り始めたときにその位置を中心にし直す
+	if (m_state != STATE_SERCH || m_sType != STYPE_ROTATION)
+	{
+		m_bRotationStart = false;
+	}
+
+	// 四角に回る動きをしていない間は、次に回り始めたときにその位置を始点にし直す
+	if (m_state != STATE_SERCH || m_sType != STYPE_BOX)
+	{
+		m_bBoxStart = false;
+	}
 }
 
 //==================================================================================
@@ -185,6 +231,80 @@ void CEnemyBird::Update(void)
 //==================================================================================
 void CEnemyBird::Draw(void)
 {
+}
+
+//==================================================================================
+// モデルの向きを進んでいる向きに合わせる
+// (移動量がマイナスだと後ろ向きに進むので、そのときはモデルだけ半周反対を向かせる)
+//==================================================================================
+void CEnemyBird::SyncModelRot(void)
+{
+	// 自身の向きを取得
+	float fRot = GetRotation()->y;
+
+	// 移動量がマイナスなら後ろ向きに進んでいるので、頭が進む方を向くよう半周回す
+	if (m_move.x < 0.0f)
+	{
+		fRot = RotCorrection(fRot + D3DX_PI);
+	}
+
+	// モデルの向きに反映
+	m_pBird->GetRotation()->y = fRot;
+}
+
+//==================================================================================
+// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (モデルの位置で判定する)
+//==================================================================================
+D3DXVECTOR3* CEnemyBird::GetHitPosition(void)
+{
+	// モデルがまだないときは、敵そのものの位置を使う
+	if (m_pBird == nullptr)
+	{
+		return GetPosition();
+	}
+
+	// モデルの位置を返す
+	return m_pBird->GetPosition();
+}
+
+//==================================================================================
+// 探索中の位置同期
+// (探索中は敵そのものの位置が元になるので、モデルと警告ポリゴンの横の位置をそれに合わせる。
+//  高さはそれぞれのものを残す : モデルは空の高さ、警告ポリゴンは地面の高さ)
+//==================================================================================
+void CEnemyBird::SyncSearchPosition(void)
+{
+	// 敵そのものの位置を取得
+	const D3DXVECTOR3* pPos = GetPosition();
+
+	// モデルの横の位置を合わせる (高さはそのまま)
+	m_pBird->GetPosition()->x = pPos->x;
+	m_pBird->GetPosition()->z = pPos->z;
+
+	// 警告ポリゴンの横の位置を合わせる (高さはそのまま)
+	m_pWarning->SetPos(D3DXVECTOR3(pPos->x, m_pWarning->GetPosition().y, pPos->z));
+}
+
+//==================================================================================
+// モデルの位置で敵同士・マップのオブジェクトとの当たり判定をして、めり込んでいたら押し出す
+// 戻り値 : 押し出された量 (横方向だけ)
+//==================================================================================
+D3DXVECTOR3 CEnemyBird::PushOutModel(void)
+{
+	// 押し出す前のモデルの位置を覚える
+	D3DXVECTOR3* pBirdPos = m_pBird->GetPosition();
+	const D3DXVECTOR3 posBefore = *pBirdPos;
+
+	// 敵同士・マップのオブジェクトとの当たり判定 (当たっていたらモデルの位置が押し出される)
+	CollisionEnemy();
+	CollisionMap();
+
+	// 押し出された量を求める (高さは変えない)
+	D3DXVECTOR3 push = *pBirdPos - posBefore;
+	push.y = 0.0f;
+	pBirdPos->y = posBefore.y;
+
+	return push;
 }
 
 //==================================================================================
@@ -196,18 +316,9 @@ void CEnemyBird::Search_UTurn(void)
 	D3DXVECTOR3* pPos = GetPosition();
 	D3DXVECTOR3* pRot = GetRotation();
 
-	// モデルの位置ポインタを取得
-	D3DXVECTOR3* pBirdPos = m_pBird->GetPosition();
-	D3DXVECTOR3* pBirdRot = m_pBird->GetRotation();
-
 	// 位置更新
 	pPos->x += m_move.x * -sinf(pRot->y);
 	pPos->z += m_move.x * -cosf(pRot->y);
-
-	// 位置同期
-	m_pWarning->SetPos(D3DXVECTOR3(pPos->x, m_pWarning->GetPosition().y, pPos->z));
-	pBirdPos->x = pPos->x;
-	pBirdPos->z = pPos->z;
 
 	// 移動中カウント更新
 	if (m_bTurn == false)
@@ -278,22 +389,31 @@ void CEnemyBird::Search_Rotation(void)
 	D3DXVECTOR3* pPos = GetPosition();
 	D3DXVECTOR3* pRot = GetRotation();
 
-	// 中心から現在地までの距離を取得
-	float xdist = 200.0f;
-	float zdist = 200.0f;
+	// 回り始めなら、呼び出した時点の位置を回る中心にする
+	if (m_bRotationStart == false)
+	{
+		m_offpos = *pPos;
+		m_fRotationRadius = 0.0f;
+		m_bRotationStart = true;
+	}
 
-	// 回転角度を更新
-	pRot->y += 0.02f;
+	// 中心にいきなり半径分飛ばないよう、半径を少しずつ広げる
+	m_fRotationRadius += ROTATION_RADIUS / (float)ROTATION_SPREAD_FRAME;
+
+	// 決めた半径まで広がったらそこで止める
+	if (m_fRotationRadius > ROTATION_RADIUS)
+	{
+		m_fRotationRadius = ROTATION_RADIUS;
+	}
+
+	// 回転角度を更新 (m_move.x を円周上を進む速さとして、半径で割って1フレームの回転量にする)
+	pRot->y += m_move.x / ROTATION_RADIUS;
 	pRot->y = RotCorrection(pRot->y);
 
 	// 中心を軸に位置を回転
-	pPos->x = m_offpos.x + xdist * cosf(-pRot->y);
-	pPos->z = m_offpos.z + zdist * sinf(-pRot->y);
+	pPos->x = m_offpos.x + m_fRotationRadius * cosf(-pRot->y);
+	pPos->z = m_offpos.z + m_fRotationRadius * sinf(-pRot->y);
 
-	// モデル・ポリゴンの位置同期
-	*m_pBird->GetPosition() = D3DXVECTOR3(pPos->x, m_pBird->GetPosition()->y, pPos->z);
-	*m_pBird->GetRotation() = *pRot;
-	m_pWarning->SetPos(*pPos);
 }
 
 //==================================================================================
@@ -304,6 +424,19 @@ void CEnemyBird::Search_Box(void)
 	// 自身の位置角度を取得
 	D3DXVECTOR3* pPos = GetPosition();
 	D3DXVECTOR3* pRot = GetRotation();
+
+	// 回り始めなら、呼び出した時点の位置と向きを四角の始点にする
+	if (m_bBoxStart == false)
+	{
+		m_boxStartPos = *pPos;
+		m_fBoxStartRot = pRot->y;
+		m_nBoxCorner = 0;
+		m_bTurn = false;
+
+		// 1辺目も2辺目以降と同じ長さになるよう、カウントを曲がり終わりと同じ値から始める
+		m_nMoveCount = 1;
+		m_bBoxStart = true;
+	}
 
 	// 位置更新
 	pPos->x += m_move.x * -sinf(pRot->y);
@@ -328,12 +461,22 @@ void CEnemyBird::Search_Box(void)
 	{
 		// 曲がっている途中の回転
 		UpdateTurn();
+
+		// この角を曲がり終えたら、曲がった角を数える
+		if (m_bTurn == false)
+		{
+			m_nBoxCorner++;
+		}
 	}
 
-	// 位置同期
-	m_pWarning->SetPos(D3DXVECTOR3(pPos->x, m_pWarning->GetPosition().y, pPos->z));
-	m_pBird->GetPosition()->x = pPos->x;
-	m_pBird->GetPosition()->z = pPos->z;
+	// 4つの角を曲がって1周したら、誤差がたまらないよう始点の位置と向きにぴったり戻す
+	if (m_nBoxCorner >= 4)
+	{
+		*pPos = m_boxStartPos;
+		pRot->y = m_fBoxStartRot;
+		m_nBoxCorner = 0;
+	}
+
 }
 
 //==================================================================================

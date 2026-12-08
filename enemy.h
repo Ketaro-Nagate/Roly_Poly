@@ -38,11 +38,19 @@ public:
 	D3DXVECTOR3* GetPosition(void) { return &m_pos; }
 	D3DXVECTOR3* GetRotation(void) { return &m_rot; }
 	bool GetDead(void) { return m_bDead; }
+	float GetRadius(void) { return m_fRadius; }					// 当たり判定の半径を取得
+	void SetRadius(float fRadius) { m_fRadius = fRadius; }	// 当たり判定の半径を設定
+	virtual D3DXVECTOR3* GetHitPosition(void) { return &m_pos; }	// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (敵ごとに変えられる)
+
+protected:
+	bool CollisionEnemy(void);		// 敵同士の当たり判定 (重なったら押し出す)
+	bool CollisionMap(void);		// マップのオブジェクトとの当たり判定 (めり込んだら押し出す)
 
 private:
 	D3DXVECTOR3 m_pos;			// 位置
 	D3DXVECTOR3 m_rot;			// 角度
 	bool m_bDead;				// 生きているか
+	float m_fRadius;			// 当たり判定の半径 (横方向の円で判定する)
 
 };
 
