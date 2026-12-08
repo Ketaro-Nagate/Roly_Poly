@@ -22,6 +22,7 @@
 #define MAX_FIELD_RANGE		(750.0f)			// 移動範囲
 #define UTURN_FRAME			(120)				// 移動中Uターンするまでの長さ
 #define POLYGON_SIZE		(200.0f)			// 警告ポリゴンのサイズ
+#define BIRD_TURN_SPEED		(0.05f)				// 曲がるときの1フレームの回転量
 
 //==================================================================================
 // コンストラクタ
@@ -36,6 +37,8 @@ CEnemyBird::CEnemyBird()
 	m_nMoveCount = 0;
 	m_nTurnInterval = UTURN_FRAME;
 	m_bTurn = false;
+	m_fUturnRot = 0.0f;
+	m_fTurnRemain = 0.0f;
 	m_sType = STYPE_BOX;
 	m_offpos = NULL_D3DXVECTOR3;
 }
@@ -215,24 +218,54 @@ void CEnemyBird::Search_UTurn(void)
 	// カウント経過でUターン
 	if (m_nMoveCount % m_nTurnInterval == 0)
 	{
-		m_fUturnRot = RotCorrection(pRot->y + D3DX_PI);
-		m_bTurn = true;
+		// 反対向きまで (半周) 曲がり始める
+		StartTurn(D3DX_PI);
 		m_nMoveCount = 1;
 	}
 
-	// Uターン中処理
+	// Uターン中なら回転を進める
 	if (m_bTurn == true)
 	{
-		pRot->y += 0.05f;		// 反対向きにする
-		pRot->y = RotCorrection(pRot->y);				// 角度補正
+		// 曲がっている途中の回転
+		UpdateTurn();
+	}
+}
 
-		// Uターン終了
-		if (m_fUturnRot + 0.05f > pRot->y && m_fUturnRot - 0.05f < pRot->y)
-		{// 一定範囲まで回転
-			// 残りの角度を矯正する
-			pRot->y = m_fUturnRot;
-			m_bTurn = false;
-		}
+//==================================================================================
+// 曲がり始める (今の向きから fAngle だけ左回りに曲がる)
+//==================================================================================
+void CEnemyBird::StartTurn(float fAngle)
+{
+	// 曲がり終わりの向きと、回す量を覚える
+	m_fUturnRot = RotCorrection(GetRotation()->y + fAngle);
+	m_fTurnRemain = fAngle;
+	m_bTurn = true;
+}
+
+//==================================================================================
+// 曲がっている途中の回転 (回した量を数えるので、何回曲がっても毎回同じ回り方になる)
+//==================================================================================
+void CEnemyBird::UpdateTurn(void)
+{
+	D3DXVECTOR3* pRot = GetRotation();
+
+	// 1フレーム分回す (残りが少なければ残りだけ回す)
+	float fStep = BIRD_TURN_SPEED;
+	if (m_fTurnRemain < fStep)
+	{
+		fStep = m_fTurnRemain;
+	}
+
+	// 向きを回して、残りの回転量を減らす
+	pRot->y = RotCorrection(pRot->y + fStep);
+	m_fTurnRemain -= fStep;
+
+	// 回し切ったら、誤差がたまらないよう曲がり終わりの向きにぴったり合わせて終える
+	if (m_fTurnRemain <= 0.0f)
+	{
+		pRot->y = m_fUturnRot;
+		m_fTurnRemain = 0.0f;
+		m_bTurn = false;
 	}
 }
 
@@ -285,24 +318,16 @@ void CEnemyBird::Search_Box(void)
 	// カウント経過で角で曲がる
 	if (m_nMoveCount % m_nTurnInterval == 0)
 	{
-		m_fUturnRot = RotCorrection(pRot->y + HALF_PI);
-		m_bTurn = true;
+		// 直角 (4分の1周) 曲がり始める
+		StartTurn(HALF_PI);
 		m_nMoveCount = 1;
 	}
 
-	// 角で曲がっているときの処理
+	// 角で曲がっている途中なら回転を進める
 	if (m_bTurn == true)
 	{
-		pRot->y += 0.05f;		// 反対向きにする
-		pRot->y = RotCorrection(pRot->y);				// 角度補正
-
-		// Uターン終了
-		if (m_fUturnRot + 0.05f > pRot->y && m_fUturnRot - 0.05f < pRot->y)
-		{// 一定範囲まで回転
-			// 残りの角度を矯正する
-			pRot->y = m_fUturnRot;
-			m_bTurn = false;
-		}
+		// 曲がっている途中の回転
+		UpdateTurn();
 	}
 
 	// 位置同期

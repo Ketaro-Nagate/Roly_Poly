@@ -62,6 +62,8 @@ public:
 	bool MotionRange(void);
 
 private:
+	void StartTurn(float fAngle);	// 指定した角度だけ曲がり始める
+	void UpdateTurn(void);			// 曲がっている途中の回転
 	CObject3D* m_pWarning;	// 警告表示ポリゴンへのポインタ
 	CObjectX* m_pBird;		// モデルへのポインタ
 	float m_fSize;			// 警告テクスチャの大きさ(攻撃の範囲)
@@ -75,6 +77,7 @@ private:
 	int m_nTurnInterval;		// ターンまでの時間
 	bool m_bTurn;			// Uターン中か
 	float m_fUturnRot;		// Uターン先角度
+	float m_fTurnRemain;	// 曲がり終わるまでに残っている回転量
 	SERCH_TYPE m_sType;		// 探すときの動き方
 
 };
