@@ -24,11 +24,6 @@
 #include "score.h"
 
 //**********************************************************************************
-//変数宣言
-//**********************************************************************************
-bool CManager::m_bFade = false;
-
-//**********************************************************************************
 // マクロ定義
 //**********************************************************************************
 #define NUM_LIGHT		3		// ライトの数
@@ -49,6 +44,7 @@ CManager::CManager()
 	m_pScene = nullptr;
 	m_pTexture = nullptr;
 	m_pSound = nullptr;
+	m_pFade = nullptr;
 
 	m_nScore = 0;
 	m_nTimeLimit = 0;
@@ -156,12 +152,34 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		m_pCamera->Init();
 	}
 
+	//--- フェードの生成 ---//
+	// まだフェードが無ければ生成する
+	if (m_pFade == nullptr)
+	{
+		// フェードを生成
+		m_pFade = new CFade;
+
+		// フェードが無くても遷移はできるので、初期化に失敗したらフェードだけ破棄して続ける
+		if (FAILED(m_pFade->Init()))
+		{
+			m_pFade->Uninit();
+			delete m_pFade;
+			m_pFade = nullptr;
+		}
+	}
+
 	//--- シーンを生成 ---//
 	if (m_pScene == nullptr)
 	{
 		m_pScene = CScene::Create(CScene::MODE_TITLE);
 	}
-	
+
+	// フェードがあれば、起動直後は黒からフェードインさせる
+	if (m_pFade != nullptr)
+	{
+		m_pFade->StartIn(CFade::TYPE_BLACK);
+	}
+
 	return S_OK;
 }
 
@@ -187,6 +205,17 @@ void CManager::Uninit(void)
 		// サウンドのインスタンスを破棄
 		delete m_pSound;
 		m_pSound = nullptr;
+	}
+
+	// フェードの頂点バッファは描画デバイスが有効な間に解放する
+	if (m_pFade != nullptr)
+	{
+		// フェードの終了
+		m_pFade->Uninit();
+
+		// フェードのインスタンスを破棄
+		delete m_pFade;
+		m_pFade = nullptr;
 	}
 
 	// シーン終了後に残った管理対象だけを解放する。
@@ -272,6 +301,12 @@ void CManager::Update(void)
 
 	if (m_pScene != nullptr)	// シーンが空なら更新しない
 		m_pScene->Update();
+
+	// フェードがあれば進める(画面が覆われた時点でここからシーンが切り替わる)
+	if (m_pFade != nullptr)
+	{
+		m_pFade->Update();
+	}
 
 	// デバック表示の切り替え
 	if (m_pInputKeyboard->GetTrigger(DIK_F1))
@@ -364,11 +399,24 @@ CDebugProc* CManager::GetDebugProc(void)
 //==================================================================================
 // モードセット
 //==================================================================================
-void CManager::SetMode(CScene::MODE mode)
+void CManager::SetMode(CScene::MODE mode, CFade::TYPE fadeType, int nFadeFrame)
 {
-	// フェードオン
-	//m_bFade = true;
+	// フェードが無ければ即座に切り替える
+	if (m_pFade == nullptr)
+	{
+		ChangeMode(mode);
+		return;
+	}
 
+	// フェードを開始する(フェード中に呼ばれた場合は無視される)
+	m_pFade->Set(mode, fadeType, nFadeFrame);
+}
+
+//==================================================================================
+// モード切り替え(フェードなしで即座に)
+//==================================================================================
+void CManager::ChangeMode(CScene::MODE mode)
+{
 	// サウンド停止
 
 	// 現在のモードの破棄

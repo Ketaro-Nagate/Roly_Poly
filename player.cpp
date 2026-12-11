@@ -122,6 +122,8 @@ CPlayer::CPlayer()
 	m_nDriftCount = 0;
 	m_nDriftDir = 0;
 	m_nExitCount = 0;
+	m_bLanding = false;
+	m_bLandingNext = false;
 	m_pDriftParticle = nullptr;
 }
 
@@ -201,7 +203,7 @@ HRESULT CPlayer::Init(void)
 
 	//========= 初期位置設定 =========//
 	m_pos.y += 30.0f;
-	m_pos.z -= 2800.0f;
+	m_pos.z -= 3390.0f;
 	m_rot.y = D3DX_PI;;
 	m_rotDest = m_rot;
 	m_fRotMove = m_rot.y;
@@ -332,6 +334,11 @@ void CPlayer::Update(void)
 	// 位置保存
 	m_posDest = m_pos;
 
+	// 床や足場から届いた着地の知らせを受け取り、次の知らせを待つ
+	// (床・花弁の更新がプレイヤーより先でも後でも、1フレーム以内に反映される)
+	m_bLanding = m_bLandingNext;
+	m_bLandingNext = false;
+
 	// 重力負荷
 	if(m_bGravity)m_pos -= m_vGravity;
 
@@ -418,6 +425,7 @@ void CPlayer::Update(void)
 	pDebugProc->PrintDebug("ブレーキ / SPACE\n");
 	pDebugProc->PrintDebug("ドリフト / W + A or D + SPACE で開始、W + SPACE で継続、A/D で曲がり具合をきつく・ゆるく (SPACEを離すと加速)\n");
 	pDebugProc->PrintDebug("ドリフト中 / %d  時間 / %d\n", m_bDrift, m_nDriftCount);
+	pDebugProc->PrintDebug("着地中 / %d\n", m_bLanding);
 
 	//========================
 	// 強制床処理
@@ -425,6 +433,9 @@ void CPlayer::Update(void)
 	{
 		m_pos.y = -10.0f;
 		m_move.y += 50.0f;
+
+		// 強制床に触れたときも地面に立っている扱いにする
+		SetLanding();
 	}
 }
 
@@ -596,6 +607,20 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	else
 	{
 		bDriftInput = pkey->GetPress(DIK_W) && (pkey->GetPress(DIK_A) || pkey->GetPress(DIK_D)) && pkey->GetPress(DIK_SPACE);
+	}
+
+	// 浮いているときはドリフトを使えない
+	if (m_bLanding == false)
+	{
+		// ドリフト中に浮いたら、加速なしでドリフトをやめる
+		if (m_bDrift == true)
+		{
+			m_bDrift = false;
+			m_nDriftCount = 0;
+			m_nDriftDir = 0;
+		}
+
+		bDriftInput = false;
 	}
 
 	// ドリフトの入力があれば、ドリフトを始める・続ける
@@ -904,4 +929,17 @@ void CPlayer::DeadProcessing(void)
 			}
 		}
 	}
+}
+
+//==================================================================================
+// 上にバウンドさせる (花弁などから呼ぶ)
+//==================================================================================
+void CPlayer::Bounce(float fPower)
+{
+	// 上向きの移動量を入れる (毎フレーム重力と減衰で弱まっていく)
+	m_move.y = fPower;
+
+	// 跳んだ瞬間から浮いている扱いにする
+	m_bLanding = false;
+	m_bLandingNext = false;
 }

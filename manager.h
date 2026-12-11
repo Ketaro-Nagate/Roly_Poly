@@ -15,6 +15,7 @@
 #include "camera.h"
 #include "scene.h"
 #include "input.h"
+#include "fade.h"
 
 // シーン代替読み込み
 #include "light.h"
@@ -61,7 +62,11 @@ public:
 	bool GetPause(void) { return m_bPause; }
 	void SetPause(bool bPause) { m_bPause = bPause; }
 
-	void SetMode(CScene::MODE mode);
+	// フェード付きでシーンを切り替える(フェード中に呼ばれても無視)
+	void SetMode(CScene::MODE mode, CFade::TYPE fadeType = CFade::TYPE_BLACK, int nFadeFrame = FADE_DEFAULT_FRAME);
+	// フェードなしで即座にシーンを切り替える(CFadeが画面を覆いきった時に呼ぶ)
+	void ChangeMode(CScene::MODE mode);
+	CFade* GetFade(void) { return m_pFade; }
 	CScene::MODE GetMode(void);
 
 	void SetScore(int nScore) { m_nScore = nScore; }
@@ -79,7 +84,7 @@ private:
 	CTexture* m_pTexture;				// テクスチャ管理
 	CSound* m_pSound;					// サウンド管理
 
-	static bool m_bFade;				// フェード中か
+	CFade* m_pFade;						// シーン遷移フェード
 	CScene* m_pScene;					// 現在のシーン
 
 	bool m_bPause;						// ポーズ中か

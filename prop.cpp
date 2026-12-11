@@ -18,6 +18,7 @@
 #include "texture.h"
 #include "object_ball.h"
 #include "object_cube.h"
+#include "object_petal.h"
 #include "player.h"
 #include "input.h"
 #include <algorithm>
@@ -152,19 +153,21 @@ void CProp::LoadProp(std::istream& readfile)
         // モデル番号はNUM_MODELではなく、定義を読み込んだ順番から決める。
         if (command == "NUM_MODEL") continue;
 
-        // SET_BALLFILE / SET_CUBEFILE: モデル定義を読み、パス・サイズ・種別・登録順番号を保存する。
+        // SET_BALLFILE / SET_CUBEFILE / SET_PETALFILE: モデル定義を読み、パス・サイズ・種別・登録順番号を保存する。
         const bool ballDefinition = command == "SET_BALLFILE";      // 球モデル定義行かどうか
         const bool cubeDefinition = command == "SET_CUBEFILE";      // キューブモデル定義行かどうか
+        const bool petalDefinition = command == "SET_PETALFILE";    // 花弁モデル定義行かどうか
 
-        if (ballDefinition || cubeDefinition) // 新形式のモデル定義ブロックか判定
+        if (ballDefinition || cubeDefinition || petalDefinition) // 新形式のモデル定義ブロックか判定
         {
             ModelInfo info = {}; // 読み込んだモデル情報
             info.index = static_cast<int>(m_vModelInfo.size());
             info.size = D3DXVECTOR2(0.0f, 0.0f);
-            info.type = ballDefinition ? ModelInfo::MODEL_BALL : ModelInfo::MODEL_CUBE;
+            info.slope = D3DXVECTOR2(0.0f, 0.0f);
+            info.type = ballDefinition ? ModelInfo::MODEL_BALL : cubeDefinition ? ModelInfo::MODEL_CUBE : ModelInfo::MODEL_PETAL;
 
-            // 対応するEND_BALLFILE / END_CUBEFILEまで、モデル定義ブロックを読み進める。
-            const std::string endToken = ballDefinition ? "END_BALLFILE" : "END_CUBEFILE"; // モデル定義ブロックの終端語
+            // 対応するEND_BALLFILE / END_CUBEFILE / END_PETALFILEまで、モデル定義ブロックを読み進める。
+            const std::string endToken = ballDefinition ? "END_BALLFILE" : cubeDefinition ? "END_CUBEFILE" : "END_PETALFILE"; // モデル定義ブロックの終端語
 
             while (std::getline(readfile, line))
             {
@@ -181,6 +184,13 @@ void CProp::LoadProp(std::istream& readfile)
                 {
                     info.size.x = static_cast<float>(std::atof(values[1].c_str()));
                     info.size.y = values.size() >= 3 ? static_cast<float>(std::atof(values[2].c_str())) : info.size.x;
+                }
+
+                // SLOPE: 花弁の斜面の横の長さと高さ。
+                else if (values[0] == "SLOPE" && values.size() >= 3) // 斜面の項目か判定
+                {
+                    info.slope.x = static_cast<float>(std::atof(values[1].c_str()));
+                    info.slope.y = static_cast<float>(std::atof(values[2].c_str()));
                 }
             }
             if (!info.path.empty()) // モデルパスを取得できたか判定
@@ -387,6 +397,18 @@ bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot)
         return true;
     }
 
+    // 花弁は箱オブジェクトの一覧に入れ、削除・選択・保存・半透明化を箱と同じように扱う。
+    if (info.type == PROP_MODEL_INFO::MODEL_PETAL)
+    {
+        CPetalObject* pPetal = CPetalObject::Create(pos, rot, info.size, info.slope, info.path.c_str());
+        if (pPetal == nullptr) return false;
+
+        pPetal->SetModelIdx(modelIndex);
+        m_vpCube.push_back(pPetal);
+        ++m_nCntModel;
+        return true;
+    }
+
     return false;
 }
 
@@ -428,6 +450,15 @@ void CProp::WriteSetData(void)
                 writefile << "\tSIZE = " << info.size.x << " " << info.size.y << "\n";
 
             writefile << "END_CUBEFILE\n\n";
+        }
+        else if (info.type == PROP_MODEL_INFO::MODEL_PETAL)
+        {
+            // 花弁は平らな面のサイズと、斜面の横の長さ・高さを保存する。
+            writefile << "SET_PETALFILE\t#[" << info.index << "]\n"
+                      << "\tMODEL_FILENAME = " << info.path << "\n"
+                      << "\tSIZE = " << info.size.x << " " << info.size.y << "\n"
+                      << "\tSLOPE = " << info.slope.x << " " << info.slope.y << "\n"
+                      << "END_PETALFILE\n\n";
         }
         else
         {
@@ -569,8 +600,18 @@ void CProp::ReleaseDeletePreview(void)
 //==================================================================================
 // 視点(カメラ)と対象(プレイヤー)の間にあるモデルを半透明にする
 //==================================================================================
-void CProp::UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target)
+void CProp::UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target, bool bEnable)
 {
+    // 半透明にするかどうか (全体のスイッチとモデルごとの設定の両方がONのときだけ判定する)
+    const auto isOccluded = [&](CObjectX* pModel) -> bool
+    {
+        // 全体のスイッチがOFF、またはプレイヤーが触るモデルは半透明にしない
+        if (!bEnable || !pModel->IsOcclusion()) return false;
+
+        // 視点と対象を結ぶ線分に当たっているか
+        return pModel->IsHitSegment(eye, target, OCCLUSION_MARGIN);
+    };
+
     // 箱オブジェクトの透明度を、間にあるかどうかで少しずつ変える
     for (size_t i = 0; i < m_vpCube.size(); ++i)
     {
@@ -580,7 +621,7 @@ void CProp::UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target)
         if (pCube == nullptr || pCube->IsDead()) continue;
 
         // 視点と対象を結ぶ線分に当たっていれば半透明、そうでなければ不透明を目指す
-        const float targetAlpha = pCube->IsHitSegment(eye, target, OCCLUSION_MARGIN) ? OCCLUSION_ALPHA : 1.0f;
+        const float targetAlpha = isOccluded(pCube) ? OCCLUSION_ALPHA : 1.0f;
         float alpha = pCube->GetAlpha() + (targetAlpha - pCube->GetAlpha()) * OCCLUSION_FADE;
 
         // ほぼ不透明に戻ったら、深度書き込みも戻るよう完全な不透明にする
@@ -599,7 +640,7 @@ void CProp::UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target)
         if (pBall == nullptr || pBall->IsDead()) continue;
 
         // 視点と対象を結ぶ線分に当たっていれば半透明、そうでなければ不透明を目指す
-        const float targetAlpha = pBall->IsHitSegment(eye, target, OCCLUSION_MARGIN) ? OCCLUSION_ALPHA : 1.0f;
+        const float targetAlpha = isOccluded(pBall) ? OCCLUSION_ALPHA : 1.0f;
         float alpha = pBall->GetAlpha() + (targetAlpha - pBall->GetAlpha()) * OCCLUSION_FADE;
 
         // ほぼ不透明に戻ったら、深度書き込みも戻るよう完全な不透明にする

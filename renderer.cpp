@@ -305,7 +305,13 @@ void CRenderer::Draw(void)
 		// ポリゴン描画
 		CObject::DrawAll();
 
-		// デバック表示描画
+		// フェード描画(ゲーム画面の上に重ねる)
+		if (pManager->GetFade() != nullptr)
+		{
+			pManager->GetFade()->Draw();
+		}
+
+		// デバック表示描画(フェード中でも見えるように最後に描く)
 		pDebugProc->Draw();
 
 		//描画終了

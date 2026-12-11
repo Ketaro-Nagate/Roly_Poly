@@ -98,6 +98,9 @@ void CField::Update(void)
 	if (pPlayer != nullptr && Collision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius()))
 	{
 		pPlayer->ResetJumpCount();
+
+		// 地面に立っていることをプレイヤーへ知らせる
+		pPlayer->SetLanding();
 	}
 }
 

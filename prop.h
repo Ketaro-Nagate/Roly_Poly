@@ -44,10 +44,11 @@ public:
 	// 読み込んだモデルの定義情報
 	struct PROP_MODEL_INFO
 	{
-		enum MODEL_TYPE { MODEL_UNKNOWN, MODEL_BALL, MODEL_CUBE };	// 種別(不明・球・箱)
+		enum MODEL_TYPE { MODEL_UNKNOWN, MODEL_BALL, MODEL_CUBE, MODEL_PETAL };	// 種別(不明・球・箱・花弁)
 		int index;                 // 読み込み順のモデル番号
 		std::string path;          // モデルファイルのパス
-		D3DXVECTOR2 size;          // 球の半径、またはキューブの横幅と縦幅
+		D3DXVECTOR2 size;          // 球の半径、キューブの横幅と縦幅、または花弁の平らな面の半幅と半奥行き
+		D3DXVECTOR2 slope;         // 花弁の斜面の横の長さと高さ (花弁以外は使わない)
 		MODEL_TYPE type;           // モデルの種別
 	};
 	CProp();
@@ -58,7 +59,7 @@ public:
 	void LoadProp(std::istream& readfile);
 	void WriteSetData(void);
 	bool DebugPlacement(CPlayer* pPlayer); // デバッグ用のモデル配置を更新
-	void UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target); // 視点と対象の間にあるモデルを半透明にする
+	void UpdateOcclusion(const D3DXVECTOR3& eye, const D3DXVECTOR3& target, bool bEnable); // 視点と対象の間にあるモデルを半透明にする (bEnableがfalseなら全部不透明へ戻す)
 
 	int GetCreateModel(void) { return m_nCntModel; }
 	void AddDeath(void) { m_nCountDeath++; }

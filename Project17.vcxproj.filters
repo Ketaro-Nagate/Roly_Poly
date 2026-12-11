@@ -171,6 +171,9 @@
     <ClCompile Include="object_cube.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
+    <ClCompile Include="object_petal.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
     <ClCompile Include="item_manager.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
@@ -288,6 +291,9 @@
       <Filter>ヘッダー ファイル\systemobject</Filter>
     </ClInclude>
     <ClInclude Include="object_cube.h">
+      <Filter>ヘッダー ファイル\gameobject</Filter>
+    </ClInclude>
+    <ClInclude Include="object_petal.h">
       <Filter>ヘッダー ファイル\gameobject</Filter>
     </ClInclude>
     <ClInclude Include="item_manager.h">

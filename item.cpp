@@ -83,6 +83,9 @@ HRESULT CItem::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, const char* pFileName)
 	// Xモデルの初期化
 	CObjectX::Init(pos, rot, pFileName);
 
+	// アイテムはプレイヤーが取るものなので、カメラとの間にあっても半透明にしない
+	SetOcclusion(false);
+
 	// 位置角度の保存
 	m_pos = pos;
 	m_rot = rot;

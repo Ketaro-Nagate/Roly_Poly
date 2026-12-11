@@ -71,6 +71,8 @@ private:
 	CObject2D* m_pScoreTex;				// スコアテクスチャ
 	CScore* m_pTimer;					// 残り時間
 	int m_nCntGame;						// ゲームの時間経過
+	bool m_bTimerStop;					// タイマー停止中か(Oキーで切り替え)
+	bool m_bOcclusion;					// カメラとプレイヤーの間のモデルを半透明にするか(F4キーで切り替え)
 	CEnemyManager* m_pEnemyManager;		// 敵のマネージャ
 
 

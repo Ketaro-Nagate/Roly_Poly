@@ -46,6 +46,8 @@ CGame::CGame():CScene(MODE_GAME)
 	m_pScoreTex = nullptr;
 	m_pTimer = nullptr;
 	m_nCntGame = 0;
+	m_bTimerStop = false;
+	m_bOcclusion = true;
 	m_pEnemyManager = nullptr;
 }
 
@@ -233,6 +235,12 @@ void CGame::Update(void)
 	m_pEnemyManager->Update();
 
 	//--- カメラとプレイヤーの間にあるモデルを半透明にする ---//
+	// F4キーで半透明の処理のON/OFFを切り替える (OFFにすると少しずつ不透明へ戻る)
+	if (pKey->GetTrigger(DIK_F4))
+	{
+		m_bOcclusion ^= true;
+	}
+
 	// 配置モード中は削除範囲の表示に透明度を使うので、半透明の処理は止める
 	if (!bPlacementMode && m_pProp != nullptr && m_pPlayer != nullptr)
 	{
@@ -242,13 +250,19 @@ void CGame::Update(void)
 		if (pCamera != nullptr)
 		{
 			// 間にあるモデルの透明度を更新
-			m_pProp->UpdateOcclusion(pCamera->GetPosV(), m_pPlayer->GetPos());
+			m_pProp->UpdateOcclusion(pCamera->GetPosV(), m_pPlayer->GetPos(), m_bOcclusion);
 		}
 	}
 
+	// Oキーでタイマーの停止・再開を切り替える
+	if (pKey->GetTrigger(DIK_O))
+	{
+		m_bTimerStop ^= true;
+	}
+
 	// 制限時間タイマー加算
-	// 配置プレビュー中はカウントダウンと時間切れによるシーン遷移を止める。
-	if (!bPlacementMode)
+	// 配置プレビュー中とOキーで停止中は、カウントダウンと時間切れによるシーン遷移を止める。
+	if (!bPlacementMode && !m_bTimerStop)
 	{
 		// ゲームの経過フレームを加算
 		m_nCntGame++;
@@ -264,6 +278,7 @@ void CGame::Update(void)
 			EndScene(MODE_RANKING);
 		}
 	}
+
 	// 配置モード外でEnterを押した場合だけランキングへ移動する。
 	if (!bPlacementMode && pKey->GetTrigger(DIK_RETURN))
 	{
@@ -281,7 +296,9 @@ void CGame::Update(void)
 	pDebug->PrintDebug("-----------------------------------\n");
 	pDebug->PrintDebug("F1 / DebugPrint\n");
 	pDebug->PrintDebug("P  / ポーズ\n");
-	
+	pDebug->PrintDebug("O  / タイマー停止・再開 (%s)\n", m_bTimerStop ? "停止中" : "動作中");
+	pDebug->PrintDebug("F4 / カメラとの間のモデルの半透明化 (%s)\n", m_bOcclusion ? "ON" : "OFF");
+
 }
 
 //==================================================================================

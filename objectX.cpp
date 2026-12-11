@@ -32,6 +32,7 @@ CObjectX::CObjectX()
 	m_pMesh = NULL;
 	m_bScaling = false;
 	m_fAlpha = 1.0f;
+	m_bOcclusion = true;
 	m_Scaling = D3DXVECTOR3(1.0f, 1.0f, 1.0f);
 	m_vtxMin = NULL_D3DXVECTOR3;
 	m_vtxMax = NULL_D3DXVECTOR3;

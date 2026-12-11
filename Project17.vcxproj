@@ -170,6 +170,7 @@
     <ClCompile Include="objectX.cpp" />
     <ClCompile Include="object_ball.cpp" />
     <ClCompile Include="object_cube.cpp" />
+    <ClCompile Include="object_petal.cpp" />
     <ClCompile Include="orbit.cpp" />
     <ClCompile Include="particle.cpp" />
     <ClCompile Include="particle_model.cpp" />
@@ -212,6 +213,7 @@
     <ClInclude Include="objectX.h" />
     <ClInclude Include="object_ball.h" />
     <ClInclude Include="object_cube.h" />
+    <ClInclude Include="object_petal.h" />
     <ClInclude Include="orbit.h" />
     <ClInclude Include="particle.h" />
     <ClInclude Include="particle_model.h" />

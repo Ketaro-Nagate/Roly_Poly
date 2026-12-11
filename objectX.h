@@ -46,6 +46,8 @@ public:
 	void SwitchScaling(bool bScaling) { m_bScaling = bScaling; }
 	void SetAlpha(float alpha) { m_fAlpha = (alpha < 0.0f) ? 0.0f : ((alpha > 1.0f) ? 1.0f : alpha); }
 	float GetAlpha(void) { return m_fAlpha; }
+	void SetOcclusion(bool bOcclusion) { m_bOcclusion = bOcclusion; }	// カメラとプレイヤーの間にあるとき半透明にするか
+	bool IsOcclusion(void) { return m_bOcclusion; }
 	bool IsHitSegment(const D3DXVECTOR3& start, const D3DXVECTOR3& end, float fMargin);	// 線分がモデルの箱に当たっているか
 
 private:
@@ -66,6 +68,7 @@ private:
 	D3DXVECTOR3 m_Scaling;				// モデルのサイズ倍率
 	bool m_bScaling;					// モデルのサイズ変更を行うか
 	float m_fAlpha;						// モデルの透明度
+	bool m_bOcclusion;					// カメラとプレイヤーの間にあるとき半透明にするか (プレイヤーが触るものはfalse)
 };
 
 #endif // !_OBJECTX_H_

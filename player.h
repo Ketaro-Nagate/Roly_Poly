@@ -75,6 +75,9 @@ public:
 	STATE GetState(void) { return m_state; }
 	void UseGravity(bool bUse) { m_bGravity = bUse; }
 	bool IsDrift(void) { return m_bDrift; }
+	void SetLanding(void) { m_bLandingNext = true; }	// 地面や足場に立ったことを知らせる (床・花弁から呼ぶ)
+	bool IsLanding(void) { return m_bLanding; }			// 地面に立っているか (浮いていないか)
+	void Bounce(float fPower);							// 上にバウンドさせる
 	int GetDriftDir(void) { return m_nDriftDir; }
 
 private:
@@ -101,6 +104,8 @@ private:
 	int m_nDriftCount;					// ドリフトを続けているフレーム数
 	int m_nDriftDir;					// ドリフト方向 (左-1 / 右1 / ドリフトしていない0)
 	int m_nExitCount;					// ドリフト後の立ち上がりの残りフレーム数
+	bool m_bLanding;					// 地面に立っているか (このフレームの判定に使う)
+	bool m_bLandingNext;				// 床や足場から届いた着地の知らせ (次の更新でm_bLandingへ移す)
 
 	D3DXVECTOR3 m_rot;					// 角度
 	D3DXVECTOR3 m_rotDest;				// 目標角度
