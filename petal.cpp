@@ -1,6 +1,6 @@
 //==================================================================================
 //
-//  花弁オブジェクト (乗ってSPACEでバウンドする) [object_petal.cpp]
+//  花弁オブジェクト [petal.cpp]
 //  Author : NAGATE
 //
 //==================================================================================
@@ -9,11 +9,13 @@
 //	インクルードファイル
 //**********************************************************************************
 #include "main.h"
-#include "object_petal.h"
+#include "petal.h"
 #include "manager.h"
 #include "scene.h"
 #include "player.h"
 #include "input.h"
+#include "billboard.h"
+#include "texture.h"
 
 //**********************************************************************************
 //	マクロ定義
@@ -22,31 +24,40 @@
 #define PETAL_CLIMB_MARGIN	(20.0f)		// 足場の端より少し下にいても斜面へ乗れる高さ
 #define PETAL_SNAP_DOWN		(20.0f)		// 乗ったまま下り坂を進むとき、足場に吸い付く高さ
 
+#define PROMPT_TEXTURE		"data\\TEXTURE\\push_enter.png"	// バウンドできることを知らせる画像
+#define PROMPT_SIZE			(100.0f)	// 出きったときの表示の大きさ (幅・高さ)
+#define PROMPT_RISE			(50.0f)		// 花の中心から、表示の下の端が上がる高さ
+#define PROMPT_APPEAR_FRAME	(18)		// 出てくるまでの時間 (フレーム)
+#define PROMPT_HIDE_FRAME	(10)		// しまうまでの時間 (フレーム)
+#define PROMPT_OVERSHOOT	(1.70158f)	// 出てきたときに少し大きくなりすぎてから戻る強さ (0で戻りなし)
+
 //==================================================================================
 // コンストラクタ
 //==================================================================================
-CPetalObject::CPetalObject()
+CPetal::CPetal()
 {
 	m_flatSize = D3DXVECTOR2(0.0f, 0.0f);
 	m_fSlopeWidth = 0.0f;
 	m_fSlopeHeight = 0.0f;
 	m_bRide = false;
+	m_pPrompt = nullptr;
+	m_fPromptRate = 0.0f;
 }
 
 //==================================================================================
 // デストラクタ
 //==================================================================================
-CPetalObject::~CPetalObject()
+CPetal::~CPetal()
 {
 }
 
 //==================================================================================
 // 生成
 //==================================================================================
-CPetalObject* CPetalObject::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName)
+CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName)
 {
 	// インスタンス生成
-	CPetalObject* pPetal = new CPetalObject;
+	CPetal* pPetal = new CPetal;
 
 	// 初期化
 	pPetal->Init(pos, rot, flatSize, slope, pFileName);
@@ -58,7 +69,7 @@ CPetalObject* CPetalObject::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2
 //==================================================================================
 // 初期化処理
 //==================================================================================
-HRESULT CPetalObject::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName)
+HRESULT CPetal::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName)
 {
 	// 形の保存 (マイナスが入っても形が壊れないよう正の値にする)
 	m_flatSize = D3DXVECTOR2(fabsf(flatSize.x), fabsf(flatSize.y));
@@ -79,15 +90,18 @@ HRESULT CPetalObject::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSiz
 //==================================================================================
 // 終了処理
 //==================================================================================
-void CPetalObject::Uninit(void)
+void CPetal::Uninit(void)
 {
+	// 表示は花弁の位置に合わせて動かしているので、花弁と一緒に破棄する
+	ReleasePrompt();
+
 	CCubeObject::Uninit();
 }
 
 //==================================================================================
 // 更新処理
 //==================================================================================
-void CPetalObject::Update(void)
+void CPetal::Update(void)
 {
 	// プレイヤーとキーボードを取得
 	CManager* pManager = CManager::GetManager();
@@ -99,12 +113,18 @@ void CPetalObject::Update(void)
 	if (pPlayer == nullptr)
 	{
 		m_bRide = false;
+
+		// 表示をしまう
+		UpdatePrompt(false);
 		return;
 	}
 
 	// 上に乗る当たり判定
 	bool bOnFlat = false;		// 真ん中の平らな面に乗っているか
 	bool bLand = PetalCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), &bOnFlat);
+
+	// バウンドできるところ(真ん中の平らな面)に乗っている間だけ、表示を出す
+	UpdatePrompt(bLand && bOnFlat);
 
 	// 乗っていなければ何もしない
 	if (bLand == false)
@@ -128,7 +148,7 @@ void CPetalObject::Update(void)
 //==================================================================================
 // 描画処理
 //==================================================================================
-void CPetalObject::Draw(void)
+void CPetal::Draw(void)
 {
 	CCubeObject::Draw();
 }
@@ -136,7 +156,7 @@ void CPetalObject::Draw(void)
 //==================================================================================
 // 指定位置の足場の高さを求める (足場の外ならfalse)
 //==================================================================================
-bool CPetalObject::GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat)
+bool CPetal::GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat)
 {
 	const D3DXVECTOR3 pos = *GetPos();		// 花弁の位置
 	const float rotY = GetRot()->y;			// 花弁のY回転
@@ -180,7 +200,7 @@ bool CPetalObject::GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnF
 //==================================================================================
 // 上に乗る当たり判定 (乗ったらtrue)
 //==================================================================================
-bool CPetalObject::PetalCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRadius, bool* pOnFlat)
+bool CPetal::PetalCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRadius, bool* pOnFlat)
 {
 	float surface = 0.0f;		// 今の位置の足場の高さ
 	bool bOnFlat = false;		// 今の位置が平らな面か
@@ -225,4 +245,99 @@ bool CPetalObject::PetalCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fR
 	m_bRide = true;
 	*pOnFlat = bOnFlat;
 	return true;
+}
+
+//==================================================================================
+// バウンドできることを知らせる表示の更新
+// 花の中心から、下から上へ伸びながら大きくなって出てくる。しまうときは逆に戻る。
+//==================================================================================
+void CPetal::UpdatePrompt(bool bShow)
+{
+	// 出すときは少しずつ出し、しまうときは少しずつしまう
+	if (bShow == true)
+	{
+		m_fPromptRate += 1.0f / (float)PROMPT_APPEAR_FRAME;
+	}
+	else
+	{
+		m_fPromptRate -= 1.0f / (float)PROMPT_HIDE_FRAME;
+	}
+
+	// 0.0～1.0の間に収める
+	if (m_fPromptRate > 1.0f) m_fPromptRate = 1.0f;
+	if (m_fPromptRate < 0.0f) m_fPromptRate = 0.0f;
+
+	// しまいきったら表示を消す
+	if (m_fPromptRate <= 0.0f)
+	{
+		ReleasePrompt();
+		return;
+	}
+
+	// 別の処理で破棄されていたら参照を外す (作り直せるように)
+	if (m_pPrompt != nullptr && m_pPrompt->IsDead())
+	{
+		m_pPrompt = nullptr;
+	}
+
+	// 出し始めなら表示を作る
+	if (m_pPrompt == nullptr)
+	{
+		// 画像を読み込み (読み込み済みなら同じ番号が返る)
+		CTexture* pTexture = CManager::GetManager()->GetTexture();
+		int nTexIdx = pTexture->Register(PROMPT_TEXTURE);	// 画像の番号
+
+		// 大きさ0で花の中心に作る
+		m_pPrompt = CBillboard::Create(*GetPos(), 0.0f, 0.0f, nTexIdx);
+
+		// 作れなかったら表示しない
+		if (m_pPrompt == nullptr)
+		{
+			return;
+		}
+
+		// 花の中から出てくるように見せるため、Zテストを使って花に隠れるようにする。
+		// 黒い枠が透けないよう、加算合成ではなく通常の半透明合成で描く。
+		m_pPrompt->SetZTest(true);
+		m_pPrompt->SetAlphaTest(true);
+		m_pPrompt->SetAddBlend(false);
+	}
+
+	// 上への出具合 (はじめ速く、最後はゆっくり止まる)
+	const float rate = m_fPromptRate;						// 出具合
+	const float inv = 1.0f - rate;							// 残りの割合
+	const float riseRate = 1.0f - inv * inv * inv;			// 上がる割合
+
+	// 大きさの割合 (少し大きくなりすぎてから戻り、ぽんっと出てくるように見せる)
+	const float back = PROMPT_OVERSHOOT;					// 大きくなりすぎる強さ
+	const float scaleRate = 1.0f + (back + 1.0f) * (rate - 1.0f) * (rate - 1.0f) * (rate - 1.0f) + back * (rate - 1.0f) * (rate - 1.0f);	// 大きさの割合
+
+	// 表示の下の端を、花の平らな面の中心から上へ上げていく
+	D3DXVECTOR3 pos = *GetPos();							// 表示の位置 (下の端の中心)
+	pos.y += m_fSlopeHeight + PROMPT_RISE * riseRate;
+
+	// 位置・大きさ・透明度を反映する
+	m_pPrompt->SetPosition(pos);
+	m_pPrompt->SetSize(PROMPT_SIZE * scaleRate, PROMPT_SIZE * scaleRate);
+	m_pPrompt->SetColor(D3DXCOLOR(1.0f, 1.0f, 1.0f, rate));
+}
+
+//==================================================================================
+// バウンドできることを知らせる表示の破棄
+//==================================================================================
+void CPetal::ReleasePrompt(void)
+{
+	// 表示がなければ何もしない
+	if (m_pPrompt == nullptr)
+	{
+		return;
+	}
+
+	// まだ破棄されていなければ破棄する (破棄済みなら参照を外すだけ)
+	if (m_pPrompt->IsDead() == false)
+	{
+		m_pPrompt->Uninit();
+	}
+
+	m_pPrompt = nullptr;
 }

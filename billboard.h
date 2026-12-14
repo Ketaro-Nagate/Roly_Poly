@@ -34,6 +34,10 @@ public:
 	D3DXVECTOR2 GetSize(void) { return D3DXVECTOR2(m_fWidth, m_fHeight); }
 	void SetColor(D3DXCOLOR col);
 	void SetSize(float fWidth, float fHeight);
+	void SetPosition(D3DXVECTOR3 pos) { m_pos = pos; }
+	void SetZTest(bool bZtest) { m_bZtest = bZtest; }			// Zテストを使うか (falseなら何よりも手前に描く)
+	void SetAlphaTest(bool bAtest) { m_batest = bAtest; }		// 透明な部分をZバッファに書かないか
+	void SetAddBlend(bool bAddBlend) { m_bAddBlend = bAddBlend; }	// 加算合成で描くか (falseなら通常の半透明合成)
 
 private:
 	D3DXMATRIX m_mtxWorld;						// ワールドマトリックス
@@ -45,6 +49,7 @@ private:
 	float m_fHeight;							// ポリゴンの高さ
 	bool m_bZtest;								// Zテストの有効/無効
 	bool m_batest;								// アルファテストの有効/無効
+	bool m_bAddBlend;							// 加算合成で描くか
 };
 
 #endif // !_BILLBOARD__H_

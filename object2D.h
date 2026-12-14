@@ -21,7 +21,7 @@ class CObject2D :public CObject
 {
 public:
 	/*CObject2D();*/
-	CObject2D(int nPriority = 3);
+	CObject2D(int nPriority = PRIORITY_UI);	// 2DÇÕâÊñ Ç…èdÇÀÇÈUIÇ»ÇÃÇ≈ÅA3DÇÊÇËå„Ç…ï`Ç≠
 	~CObject2D();
 
 	static CObject2D* Create(D3DXVECTOR3 pos, float fWidth, float fHeight);

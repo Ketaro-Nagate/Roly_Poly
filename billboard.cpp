@@ -22,6 +22,7 @@ CBillboard::CBillboard()
 {
 	m_batest = false;
 	m_bZtest = false;
+	m_bAddBlend = true;
 	m_fHeight = 0.0f;
 	m_fWidth = 0.0f;
 	m_pTexture = nullptr;
@@ -36,6 +37,7 @@ CBillboard::CBillboard(int nPriority) :CObject(nPriority)
 {
 	m_batest = false;
 	m_bZtest = false;
+	m_bAddBlend = true;
 	m_fHeight = 0.0f;
 	m_fWidth = 0.0f;
 	m_pTexture = nullptr;
@@ -282,10 +284,13 @@ void CBillboard::Draw(void)
 		pDevice->SetRenderState(D3DRS_ALPHAREF, 0);
 	}
 
-	// ‰ÁŽZ‡¬ŠJŽn
-	pDevice->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-	pDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-	pDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+	// ‰ÁŽZ‡¬‚Å•`‚­‚Æ‚«‚¾‚¯A‰ÁŽZ‡¬‚ðŠJŽn‚·‚é (’Êí‚Í”¼“§–¾‡¬‚Ì‚Ü‚Ü•`‚­)
+	if (m_bAddBlend == true)
+	{
+		pDevice->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		pDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+		pDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+	}
 
 	//ƒ|ƒŠƒSƒ“‚Ì•`‰æ
 	pDevice->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);

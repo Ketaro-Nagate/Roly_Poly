@@ -49,6 +49,8 @@ public:
 	void SetOcclusion(bool bOcclusion) { m_bOcclusion = bOcclusion; }	// カメラとプレイヤーの間にあるとき半透明にするか
 	bool IsOcclusion(void) { return m_bOcclusion; }
 	bool IsHitSegment(const D3DXVECTOR3& start, const D3DXVECTOR3& end, float fMargin);	// 線分がモデルの箱に当たっているか
+	float GetTopY(void) { return m_pos.y + m_vtxMax.y * ((m_bScaling == true) ? m_Scaling.y : 1.0f); }		// モデルの一番上のワールドY (Y軸回転だけの前提)
+	float GetBottomY(void) { return m_pos.y + m_vtxMin.y * ((m_bScaling == true) ? m_Scaling.y : 1.0f); }	// モデルの一番下のワールドY (Y軸回転だけの前提)
 
 private:
 	void ComputeBoundingBox(void);		// モデルを囲む箱を求める

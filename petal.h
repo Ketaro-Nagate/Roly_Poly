@@ -1,11 +1,11 @@
 //==================================================================================
 //
-//  花弁オブジェクト (乗ってSPACEでバウンドする) [object_petal.h]
+//  花弁オブジェクト (乗ってSPACEでバウンドする) [petal.h]
 //  Author : NAGATE
 //
 //==================================================================================
-#ifndef _COBJECTPETAL_H_
-#define _COBJECTPETAL_H_
+#ifndef _PETAL_H_
+#define _PETAL_H_
 
 //**********************************************************************************
 // インクルードファイル
@@ -14,18 +14,23 @@
 #include "object_cube.h"
 
 //**********************************************************************************
+// 前方宣言
+//**********************************************************************************
+class CBillboard;
+
+//**********************************************************************************
 // クラス定義
 //**********************************************************************************
 // 横から見ると ／----＼ の形の当たり判定をもつ。
 // 配置・削除・選択・保存は箱オブジェクトと同じ仕組みを使うため、CCubeObjectを継承する。
 // 箱としてのサイズ(GetSize)は、斜面まで含めた足場全体の半幅・半奥行きになる。
-class CPetalObject :public CCubeObject
+class CPetal :public CCubeObject
 {
 public:
-	CPetalObject();
-	~CPetalObject();
+	CPetal();
+	~CPetal();
 
-	static CPetalObject* Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName);
+	static CPetal* Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName);
 	HRESULT Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName);
 	void Uninit(void);
 	void Update(void);
@@ -35,6 +40,11 @@ public:
 
 private:
 	bool GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat);	// 指定位置の足場の高さを求める
+	void UpdatePrompt(bool bShow);		// バウンドできることを知らせる表示の更新
+	void ReleasePrompt(void);			// バウンドできることを知らせる表示の破棄
+
+	CBillboard* m_pPrompt;		// バウンドできることを知らせる表示 (SPACEの画像)
+	float m_fPromptRate;		// 表示の出具合 (0.0 しまっている → 1.0 出きっている)
 
 	D3DXVECTOR2 m_flatSize;		// 真ん中の平らな面の半幅X・半奥行きZ
 	float m_fSlopeWidth;		// 斜面の横の長さ
@@ -42,4 +52,4 @@ private:
 	bool m_bRide;				// 前のフレームでプレイヤーが乗っていたか
 };
 
-#endif // !_COBJECTPETAL_H_
+#endif // !_PETAL_H_

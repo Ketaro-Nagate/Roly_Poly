@@ -22,6 +22,7 @@
 //**********************************************************************************
 //	マクロ定義
 //**********************************************************************************
+#define CUBE_LAND_MARGIN	(5.0f)		// 前のフレームの足元が上面よりこれだけ下でも、上から来た扱いにする余裕
 
 //==================================================================================
 // コンストラクタ
@@ -100,7 +101,17 @@ void CCubeObject::Update(void)
 	// 当たり判定
 	if (pPlayer != nullptr)
 	{
-		CubeCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), pPlayer->GetRadius());
+		bool bLand = false;		// 箱の上に乗ったか
+
+		// 横の押し出しと、上に乗る判定
+		CubeCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), pPlayer->GetRadius(), &bLand);
+
+		// 上に乗ったなら、地面に立っている扱いにする (ドリフトやジャンプ回数のため)
+		if (bLand == true)
+		{
+			pPlayer->SetLanding();
+			pPlayer->ResetJumpCount();
+		}
 	}
 }
 
@@ -115,8 +126,32 @@ void CCubeObject::Draw(void)
 //==================================================================================
 // 当たり判定(箱)
 //==================================================================================
-bool CCubeObject::CubeCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRange, float fRadius)
+bool CCubeObject::CubeCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRange, float fRadius, bool* pLand)
 {
+    // 乗っていない状態から始める
+    if (pLand != nullptr)
+    {
+        *pLand = false;
+    }
+
+    //--- 上下の位置関係を調べる ---//
+    const float top = GetTopY();						// 箱の上面の高さ
+    const float bottom = GetBottomY();					// 箱の底面の高さ
+    const float footY = pos->y - fRadius;				// 相手の一番下
+    const float footOldY = posold.y - fRadius;			// 前のフレームの相手の一番下
+
+    // 足元が上面より上なら、箱の上を通っているので当たらない
+    if (footY >= top)
+    {
+        return false;
+    }
+
+    // 頭が底面より下なら、箱の下を通っているので当たらない
+    if (pos->y + fRadius <= bottom)
+    {
+        return false;
+    }
+
     // ボックスのサイズを、中心から各辺までの距離（半幅・半奥行き）として扱う。
     const float halfX = (m_size.x < 0.0f) ? -m_size.x : m_size.x;		// ボックス中心からX方向の端までの距離
     const float halfZ = (m_size.y < 0.0f) ? -m_size.y : m_size.y;		// ボックス中心からZ方向の端までの距離
@@ -145,6 +180,14 @@ bool CCubeObject::CubeCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRan
     if (distSq > rangeSq)
     {
         return false;
+    }
+
+    // 乗れる相手で、前のフレームは上面より上にいたなら、横に押し出さずに上面へ乗せる
+    if (pLand != nullptr && footOldY >= top - CUBE_LAND_MARGIN)
+    {
+        pos->y = top + fRadius;
+        *pLand = true;
+        return true;
     }
 
     float correctionX = 0.0f;						// X方向の押し出し量

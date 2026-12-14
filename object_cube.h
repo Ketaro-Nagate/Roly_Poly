@@ -29,7 +29,7 @@ public:
 	void Uninit(void);
 	void Update(void);
 	void Draw(void);
-	bool CubeCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRange, float fRadius);
+	bool CubeCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRange, float fRadius, bool* pLand = nullptr);	// pLand‚ğ“n‚·‚Æã‚Éæ‚ê‚é (æ‚Á‚½‚çtrue‚ª“ü‚é)
 
 	D3DXVECTOR3* GetPos(void) { return &m_pos; }
 	D3DXVECTOR3* GetRot(void) { return &m_rot; }

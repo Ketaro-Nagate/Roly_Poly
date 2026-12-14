@@ -18,7 +18,7 @@
 #include "texture.h"
 #include "object_ball.h"
 #include "object_cube.h"
-#include "object_petal.h"
+#include "petal.h"
 #include "player.h"
 #include "input.h"
 #include <algorithm>
@@ -400,7 +400,7 @@ bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot)
     // 花弁は箱オブジェクトの一覧に入れ、削除・選択・保存・半透明化を箱と同じように扱う。
     if (info.type == PROP_MODEL_INFO::MODEL_PETAL)
     {
-        CPetalObject* pPetal = CPetalObject::Create(pos, rot, info.size, info.slope, info.path.c_str());
+        CPetal* pPetal = CPetal::Create(pos, rot, info.size, info.slope, info.path.c_str());
         if (pPetal == nullptr) return false;
 
         pPetal->SetModelIdx(modelIndex);
