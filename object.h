@@ -42,6 +42,7 @@ public:
 	virtual void Uninit(void) = 0;
 	virtual void Update(void) = 0;
 	virtual void Draw(void) = 0;
+	virtual bool IsTranslucent(void) { return false; }	// ”¼“§–¾‚© (”¼“§–¾‚Í•s“§–¾‚ð‘S•”•`‚¢‚½‚ ‚Æ‚É•`‚­)
 
 	static void ReleaseAll(void);
 	static void UpdateAll(void);

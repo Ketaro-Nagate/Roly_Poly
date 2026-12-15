@@ -156,22 +156,31 @@ void CObject::DrawAll(void)
 	//カメラの設定
 	pCamera->SetCamera();
 
-	for (int nCntPriority = 0; nCntPriority < MAX_OBJPRIORITY; nCntPriority++)
+	// 3Dは「不透明」→「半透明」の2回に分けて描き、UIは最後に1回で描く
+	// (半透明は深度を書かないので、先に描くと後から描いた床などに上書きされて消えてしまう)
+	for (int nPass = 0; nPass < 3; nPass++)
 	{
-		CObject* pObject = m_pTop[nCntPriority];		// 先頭オブジェクトを保存
+		const int nStart = (nPass < 2) ? 0 : PRIORITY_UI;				// このパスで描く最初の優先順位
+		const int nEnd = (nPass < 2) ? PRIORITY_UI : MAX_OBJPRIORITY;	// このパスで描く優先順位の終わり (含まない)
 
-		while (pObject != nullptr)
+		for (int nCntPriority = nStart; nCntPriority < nEnd; nCntPriority++)
 		{
-			CObject* pObjectNext = pObject->m_pNext;		// 次のオブジェクトを保存
+			CObject* pObject = m_pTop[nCntPriority];		// 先頭オブジェクトを保存
 
-			if (pObject->m_bDeath == false)
+			while (pObject != nullptr)
 			{
-				// 描画処理
-				pObject->Draw();
-			}
+				CObject* pObjectNext = pObject->m_pNext;		// 次のオブジェクトを保存
 
-			// 次を代入
-			pObject = pObjectNext;
+				// 生きていて、このパスで描く種類(不透明・半透明)なら描く (UIのパスは全部描く)
+				if (pObject->m_bDeath == false && (nPass == 2 || pObject->IsTranslucent() == (nPass == 1)))
+				{
+					// 描画処理
+					pObject->Draw();
+				}
+
+				// 次を代入
+				pObject = pObjectNext;
+			}
 		}
 	}
 }

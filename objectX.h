@@ -46,6 +46,7 @@ public:
 	void SwitchScaling(bool bScaling) { m_bScaling = bScaling; }
 	void SetAlpha(float alpha) { m_fAlpha = (alpha < 0.0f) ? 0.0f : ((alpha > 1.0f) ? 1.0f : alpha); }
 	float GetAlpha(void) { return m_fAlpha; }
+	bool IsTranslucent(void) override { return (m_fAlpha > 0.0f && m_fAlpha < 1.0f); }	// 半透明か (不透明を描いたあとに描いてもらう)
 	void SetOcclusion(bool bOcclusion) { m_bOcclusion = bOcclusion; }	// カメラとプレイヤーの間にあるとき半透明にするか
 	bool IsOcclusion(void) { return m_bOcclusion; }
 	bool IsHitSegment(const D3DXVECTOR3& start, const D3DXVECTOR3& end, float fMargin);	// 線分がモデルの箱に当たっているか

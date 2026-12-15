@@ -39,10 +39,11 @@
 #define OCCLUSION_MARGIN	(10.0f)		// 間にあるかの判定で、モデルの箱を広げる量
 #define AREA_HALF_SIZE		(50.0f)		// 削除・選択範囲の半分の大きさ (最初の値)
 #define AREA_HALF_SIZE_MIN	(10.0f)		// 選択範囲の半分の大きさの最小
-#define AREA_HALF_SIZE_MAX	(1000.0f)	// 選択範囲の半分の大きさの最大
+#define AREA_HALF_SIZE_MAX	(10000.0f)	// 選択範囲の半分の大きさの最大
 #define AREA_RESIZE_SPEED	(2.0f)		// Q/Eを押している間、1フレームで変わる大きさ
-#define AREA_RESIZE_STEP	(10.0f)		// Shift+Q/Eで1回に変わる大きさ
+#define AREA_RESIZE_FAST	(20.0f)		// Shift+Q/Eを押している間、1フレームで変わる大きさ
 #define SELECTED_ALPHA		(0.8f)		// 選択中のモデルの透明度
+#define PLACEMENT_FAST_RATE	(4.0f)		// 右Shift中のWASD移動の速さの倍率
 
 //==================================================================================
 // WASDの入力をカメラの向きに合わせたワールドのXZ方向へ変える
@@ -841,8 +842,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
     CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
     pDebug->PrintDebug("[設置] 削除モード：WASD範囲移動、Enter削除、Backspaceで配置へ\n");
 
-    // 削除範囲をマップ上で水平に動かす
-    const float moveSpeed = 5.0f;
+    // 削除範囲をマップ上で水平に動かす (右Shift中は速く動かす)
+    const float moveSpeed = pKey->GetPress(DIK_RSHIFT) ? 5.0f * PLACEMENT_FAST_RATE : 5.0f;
 
     const int inputRight = static_cast<int>(pKey->GetPress(DIK_D)) - static_cast<int>(pKey->GetPress(DIK_A));
     const int inputForward = static_cast<int>(pKey->GetPress(DIK_W)) - static_cast<int>(pKey->GetPress(DIK_S));
@@ -1014,7 +1015,10 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
         pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Q/E範囲縮小・拡大、Enter追加・解除、4で変形、3で終了（選択中は半透明）\n", selectedModelCount);
     }
 
-    const bool snapMove = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);
+    const bool anyShift = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);	// どちらかのShiftが押されているか (回転・拡縮用)
+    const bool snapMove = pKey->GetPress(DIK_LSHIFT);		// 左Shiftで1回押すごとに移動
+    const bool fastMove = !snapMove && pKey->GetPress(DIK_RSHIFT);		// 右Shiftで速く移動
+    const float moveSpeed = fastMove ? 5.0f * PLACEMENT_FAST_RATE : 5.0f;	// このフレームの移動量
 
     // グループ確定前は選択ポリゴンを動かし、重なったモデルを調べる。
     if (!m_bGroupSelectionActive)
@@ -1031,18 +1035,18 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
             static_cast<int>(moveForward) - static_cast<int>(moveBackward), &moveX, &moveZ);
 
         // 選択範囲をワールド座標上で移動する。
-        m_PlacementPos.x += 5.0f * moveX;
-        m_PlacementPos.z += 5.0f * moveZ;
+        m_PlacementPos.x += moveSpeed * moveX;
+        m_PlacementPos.z += moveSpeed * moveZ;
 
-        // Q/Eで選択範囲を縮小・拡大する (Shift中は1回押すごとに一定量)
-        const bool shrinkArea = snapMove ? pKey->GetTrigger(DIK_Q) : pKey->GetPress(DIK_Q);
-        const bool growArea = snapMove ? pKey->GetTrigger(DIK_E) : pKey->GetPress(DIK_E);
+        // Q/Eで選択範囲を縮小・拡大する (Shift中は速く変える)
+        const bool shrinkArea = pKey->GetPress(DIK_Q);
+        const bool growArea = pKey->GetPress(DIK_E);
         const int resizeDir = static_cast<int>(growArea) - static_cast<int>(shrinkArea);
 
         // どちらかだけ押されているときに大きさを変える
         if (resizeDir != 0)
         {
-            const float resizeAmount = snapMove ? AREA_RESIZE_STEP : AREA_RESIZE_SPEED;
+            const float resizeAmount = anyShift ? AREA_RESIZE_FAST : AREA_RESIZE_SPEED;
 
             // 範囲の大きさを変えて、ポリゴンを作り直す
             ResizeSelectArea(m_fAreaHalfSize + resizeAmount * resizeDir);
@@ -1157,9 +1161,9 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     ConvertMoveToCamera(static_cast<int>(moveRight) - static_cast<int>(moveLeft),
         static_cast<int>(moveForward) - static_cast<int>(moveBackward), &groupMoveX, &groupMoveZ);
     const D3DXVECTOR3 moveDelta(
-        5.0f * groupMoveX,
-        5.0f * (static_cast<int>(moveUp) - static_cast<int>(moveDown)),
-        5.0f * groupMoveZ);
+        moveSpeed * groupMoveX,
+        moveSpeed * (static_cast<int>(moveUp) - static_cast<int>(moveDown)),
+        moveSpeed * groupMoveZ);
 
     for (size_t i = 0; i < m_vSelectedCube.size();)
     {
@@ -1243,12 +1247,12 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     groupCenter /= static_cast<float>(modelCount);
     m_PlacementPos = groupCenter;
 
-    const bool rotateLeft = snapMove ? pKey->GetTrigger(DIK_F) : pKey->GetPress(DIK_F);
-    const bool rotateRight = snapMove ? pKey->GetTrigger(DIK_R) : pKey->GetPress(DIK_R);
+    const bool rotateLeft = anyShift ? pKey->GetTrigger(DIK_F) : pKey->GetPress(DIK_F);
+    const bool rotateRight = anyShift ? pKey->GetTrigger(DIK_R) : pKey->GetPress(DIK_R);
     float rotationDelta = 0.0f;
 
     // Shift中は45度ずつ回し、それ以外は連続回転する。
-    if (snapMove)
+    if (anyShift)
     {
         rotationDelta = 0.25f * D3DX_PI * (static_cast<int>(rotateRight) - static_cast<int>(rotateLeft));
     }
@@ -1575,9 +1579,10 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         m_pPlacementPreview->SetAlpha(0.45f);
     }
 
-    const float moveSpeed = 5.0f;
+    const bool snapMove = pKey->GetPress(DIK_LSHIFT);		// 左Shiftで5.0刻みに移動
+    const bool fastMove = !snapMove && pKey->GetPress(DIK_RSHIFT);		// 右Shiftで速く移動
+    const float moveSpeed = fastMove ? 5.0f * PLACEMENT_FAST_RATE : 5.0f;	// このフレームの移動量
     const float moveStep = 5.0f;
-    const bool snapMove = (pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT));
     const bool moveForward = snapMove ? pKey->GetTrigger(DIK_W) : pKey->GetPress(DIK_W);
     const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
     const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
