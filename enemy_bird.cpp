@@ -203,12 +203,6 @@ void CEnemyBird::Update(void)
 		m_pBird->GetPosition()->x += m_move.x;
 		m_pBird->GetPosition()->y += m_move.y;
 
-		if (MotionRange())
-		{
-			m_move.x *= -1;
-			pRot->y = RotCorrection(pRot->y + D3DX_PI);
-		}
-
 		// 敵の位置をモデルと同機
 		*GetPosition() = *m_pBird->GetPosition();
 	}
@@ -542,41 +536,4 @@ void CEnemyBird::PredationPlayer(CPlayer* pPlayer)
 		// プレイヤーを操作不能にする
 		pPlayer->SwitchControl(false);
 	}
-}
-
-//==================================================================================
-// 行動範囲制限
-//==================================================================================
-bool CEnemyBird::MotionRange(void)
-{
-	D3DXVECTOR3* pos = m_pBird->GetPosition();
-	float fRadius = 50.0f;
-
-	bool bHit = false;
-
-	if (pos->x + fRadius >= MAX_FIELD_RANGE)
-	{
-		pos->x = MAX_FIELD_RANGE - fRadius;
-		bHit = true;
-	}
-
-	if (pos->x - fRadius <= -MAX_FIELD_RANGE)
-	{
-		pos->x = -MAX_FIELD_RANGE + fRadius;
-		bHit = true;
-	}
-
-	if (pos->z + fRadius >= MAX_FIELD_RANGE)
-	{
-		pos->z = MAX_FIELD_RANGE - fRadius;
-		bHit = true;
-	}
-
-	if (pos->z - fRadius <= -MAX_FIELD_RANGE)
-	{
-		pos->z = -MAX_FIELD_RANGE + fRadius;
-		bHit = true;
-	}
-
-	return bHit;
 }

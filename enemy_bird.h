@@ -59,7 +59,6 @@ public:
 	void Search_Box(void);
 	bool Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos);
 	void PredationPlayer(CPlayer* pPlayer);
-	bool MotionRange(void);
 	D3DXVECTOR3* GetHitPosition(void) override;	// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (モデルの位置)
 
 private:
@@ -84,7 +83,7 @@ private:
 	bool m_bBoxStart;		// 四角に回り始めたか (始点を決めたか)
 	D3DXVECTOR2 m_move;		// 移動量
 	int m_nMoveCount;		// 移動時間カウント
-	int m_nTurnInterval;		// ターンまでの時間
+	int m_nTurnInterval;	// ターンまでの時間
 	bool m_bTurn;			// Uターン中か
 	float m_fUturnRot;		// Uターン先角度
 	float m_fTurnRemain;	// 曲がり終わるまでに残っている回転量

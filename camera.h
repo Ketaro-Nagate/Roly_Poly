@@ -49,6 +49,7 @@ public:
 	D3DXVECTOR3 GetVecU(void) { return m_vecU; }
 	float GetTargetRot(void) { return m_fPTRot; }
 	void SwitchControl(bool bControl) { m_bControl = bControl; }
+	bool IsControl(void) { return m_bControl; }		// カメラを自分で操作するモードか (配置モード中もtrue)
 	void PlayerAlive(CPlayer* pPlayer);
 	void PlayerDead(CPlayer* pPlayer);
 	void ResetCamera(void);

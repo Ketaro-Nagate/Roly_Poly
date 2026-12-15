@@ -139,52 +139,161 @@ void CDebugProc::PrintDebug(const char* fmt, ...)
 		va_list ap;
 		char aBuffer[2048] = {};
 		char aValue[128] = {};
+		char aSpec[32] = {};		// 1つ分の%指定 (例: "%.1f" "%5d")
 
 		va_start(ap, fmt);
 
 		// 書式文字列を1文字ずつ見て、%指定を値に置き換える
-		for (int i = 0; i < (int)strlen(fmt); i++)
+		for (int i = 0; fmt[i] != '\0'; i++)
 		{
-			// %指定なら、対応する引数を文字列に変換する
-			if (fmt[i] == '%')
+			// 通常の文字はそのまま追加
+			if (fmt[i] != '%')
 			{
-				// 対応していない指定のときに前の値が残らないよう空にしておく
-				aValue[0] = '\0';
+				const size_t len = strlen(aBuffer);		// 今の文字数
 
-				switch (fmt[i + 1])
+				// 入りきるときだけ追加する
+				if (len < sizeof(aBuffer) - 1)
 				{
-				case 'd':
-					sprintf(aValue, "%d", va_arg(ap, int));
-					break;
-
-				case 'f':
-					sprintf(aValue, "%f", (float)va_arg(ap, double));
-					break;
-
-				case 'c':
-					// char は可変長引数では int に昇格して渡されるため int で受け取る
-					sprintf(aValue, "%c", (char)va_arg(ap, int));
-					break;
-
-				case 's':
-					sprintf(aValue, "%s", va_arg(ap, char*));
-					break;
+					aBuffer[len] = fmt[i];
 				}
-				// 変換した値を連結し、%の次の文字を読み飛ばす
-				strcat(aBuffer, aValue);
-				i++;
-			}
-			else
-			{// 通常の文字はそのまま追加
-				aBuffer[strlen(aBuffer)] = fmt[i];
+				continue;
 			}
 
+			//--- %指定を読み取る ( %[フラグ][幅][.桁数][長さ]型 ) ---//
+			int nSpecLen = 0;		// aSpecに入れた文字数
+			int j = i + 1;			// 読んでいる位置
+			aSpec[nSpecLen++] = '%';
+
+			// フラグ (- 左寄せ / + 符号 / 空白 / # / 0 埋め)
+			while (fmt[j] == '-' || fmt[j] == '+' || fmt[j] == ' ' || fmt[j] == '#' || fmt[j] == '0')
+			{
+				// 長すぎる指定ははみ出さないよう読み飛ばす
+				if (nSpecLen < (int)sizeof(aSpec) - 8) aSpec[nSpecLen++] = fmt[j];
+				j++;
+			}
+
+			// 幅 (数字が続く間)
+			while (fmt[j] >= '0' && fmt[j] <= '9')
+			{
+				// 長すぎる指定ははみ出さないよう読み飛ばす
+				if (nSpecLen < (int)sizeof(aSpec) - 8) aSpec[nSpecLen++] = fmt[j];
+				j++;
+			}
+
+			// 桁数 (.のあとに数字)
+			if (fmt[j] == '.')
+			{
+				aSpec[nSpecLen++] = fmt[j];
+				j++;
+
+				// 数字が続く間
+				while (fmt[j] >= '0' && fmt[j] <= '9')
+				{
+					// 長すぎる指定ははみ出さないよう読み飛ばす
+					if (nSpecLen < (int)sizeof(aSpec) - 8) aSpec[nSpecLen++] = fmt[j];
+					j++;
+				}
+			}
+
+			// 長さの指定 (l / ll / h)。intと同じ大きさで受け取るので読み飛ばすだけ
+			bool bLongLong = false;		// %lld のように64bitの整数か
+			if (fmt[j] == 'l' && fmt[j + 1] == 'l')
+			{
+				bLongLong = true;
+				j += 2;
+			}
+			else if (fmt[j] == 'l' || fmt[j] == 'h')
+			{
+				j++;
+			}
+
+			// 型の文字を付けて、1つ分の指定を完成させる
+			const char type = fmt[j];		// 型 (d, f, s など)
+			aSpec[nSpecLen++] = type;
+			aSpec[nSpecLen] = '\0';
+
+			// 対応していない指定のときに前の値が残らないよう空にしておく
+			aValue[0] = '\0';
+
+			// 型に合わせて引数を取り出し、読み取った指定のまま文字列にする
+			switch (type)
+			{
+			case 'd':
+			case 'i':
+				// 64bitの整数は、指定に ll を戻して変換する
+				if (bLongLong == true)
+				{
+					aSpec[nSpecLen - 1] = 'l';
+					aSpec[nSpecLen] = 'l';
+					aSpec[nSpecLen + 1] = type;
+					aSpec[nSpecLen + 2] = '\0';
+					snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, long long));
+				}
+				else
+				{
+					snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, int));
+				}
+				break;
+
+			case 'u':
+			case 'x':
+			case 'X':
+			case 'o':
+				snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, unsigned int));
+				break;
+
+			case 'f':
+			case 'F':
+			case 'e':
+			case 'E':
+			case 'g':
+			case 'G':
+				// float は可変長引数では double に昇格して渡されるため double で受け取る
+				snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, double));
+				break;
+
+			case 'c':
+				// char は可変長引数では int に昇格して渡されるため int で受け取る
+				snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, int));
+				break;
+
+			case 's':
+				snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, char*));
+				break;
+
+			case 'p':
+				snprintf(aValue, sizeof(aValue), aSpec, va_arg(ap, void*));
+				break;
+
+			case '%':
+				// %% は % を1文字出す
+				strcpy(aValue, "%");
+				break;
+
+			case '\0':
+				// 書式の最後が%で終わっていたら、そこで終わる
+				j--;
+				break;
+			}
+
+			// 変換した値を、入りきる分だけ連結する
+			strncat(aBuffer, aValue, sizeof(aBuffer) - strlen(aBuffer) - 1);
+
+			// 読み取った指定の最後の文字まで進める
+			i = j;
 		}
 
 		va_end(ap);
 
-		// 表示用の文字列に追加
-		strcat(&m_aStrDebug[0], &aBuffer[0]);
+		// 表示用の文字列に追加する (入りきらない分は切り捨てて、あふれないようにする)
+		const size_t used = strlen(m_aStrDebug);		// すでに入っている文字数
+		const size_t rest = sizeof(m_aStrDebug) - used;	// 残りの空き (終端の'\0'を含む)
+
+		// 空きがあるときだけ追加する
+		if (rest > 1)
+		{
+			strncat(&m_aStrDebug[0], &aBuffer[0], rest - 1);
+		}
 	}
 #endif
 }

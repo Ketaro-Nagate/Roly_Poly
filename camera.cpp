@@ -136,8 +136,6 @@ void CCamera::Update(void)
 		//----- 視点基準変更 -----//
 		if (m_bControl == false)
 		{// プレイヤー追従
-			pDebugProc->PrintDebug("カメラ距離 : %f\n", m_PRDistance);
-
 			D3DXVECTOR3 pPPos = pPlayer->GetPos();		// プレイヤーの位置
 
 			//====== プレイヤー状態 =====//
@@ -159,11 +157,18 @@ void CCamera::Update(void)
 			if (pProp != nullptr && pProp->GetSetMode())
 			{
 				PropSetting(pProp);
+
+				// 配置モードで使えるカメラの操作だけ表示する
+				pDebugProc->PrintDebug("[カメラ] ←→↑↓ 視点を回す / 9・0 近づく・離れる\n");
 			}
 			else
 			{
 				// 視点移動
 				Control(pKey);
+
+				// カメラ操作モードのときだけ、カメラの操作と状態を表示する
+				pDebugProc->PrintDebug("[カメラ] WASD 注視点移動 / SPACE・LCtrl 上下 / ←→↑↓ 視点を回す / LShift・RShift 距離\n");
+				pDebugProc->PrintDebug("[カメラ] 角度 X:%f Y:%f  距離:%f\n", m_rot.x, m_rot.y, m_PRDistance);
 			}
 		}
 	}
@@ -173,9 +178,6 @@ void CCamera::Update(void)
 
 	//--- カメラを設定 ---//
 	SetCamera();
-
-	pDebugProc->PrintDebug("CamRot / X:%f\n", m_rot.x);
-	pDebugProc->PrintDebug("CamRot / Y:%f\n", m_rot.y);
 }
 
 //==================================================================================

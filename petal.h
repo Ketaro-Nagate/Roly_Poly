@@ -30,8 +30,8 @@ public:
 	CPetal();
 	~CPetal();
 
-	static CPetal* Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName);
-	HRESULT Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName);
+	static CPetal* Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto = false);
+	HRESULT Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto = false);
 	void Uninit(void);
 	void Update(void);
 	void Draw(void);
@@ -42,6 +42,7 @@ private:
 	bool GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat);	// 指定位置の足場の高さを求める
 	void UpdatePrompt(bool bShow);		// バウンドできることを知らせる表示の更新
 	void ReleasePrompt(void);			// バウンドできることを知らせる表示の破棄
+	D3DXVECTOR3 GetLaunchDirection(void);	// 飛ぶ方向を求める (モデルの上方向)
 
 	CBillboard* m_pPrompt;		// バウンドできることを知らせる表示 (SPACEの画像)
 	float m_fPromptRate;		// 表示の出具合 (0.0 しまっている → 1.0 出きっている)
@@ -50,6 +51,7 @@ private:
 	float m_fSlopeWidth;		// 斜面の横の長さ
 	float m_fSlopeHeight;		// 斜面の高さ (平らな面の高さ)
 	bool m_bRide;				// 前のフレームでプレイヤーが乗っていたか
+	bool m_bAuto;				// 触れたら飛ぶか (falseなら真ん中でSPACEを押したら飛ぶ)
 };
 
 #endif // !_PETAL_H_

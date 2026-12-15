@@ -40,6 +40,7 @@ CPetal::CPetal()
 	m_fSlopeWidth = 0.0f;
 	m_fSlopeHeight = 0.0f;
 	m_bRide = false;
+	m_bAuto = false;
 	m_pPrompt = nullptr;
 	m_fPromptRate = 0.0f;
 }
@@ -54,13 +55,13 @@ CPetal::~CPetal()
 //==================================================================================
 // 生成
 //==================================================================================
-CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName)
+CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto)
 {
 	// インスタンス生成
 	CPetal* pPetal = new CPetal;
 
 	// 初期化
-	pPetal->Init(pos, rot, flatSize, slope, pFileName);
+	pPetal->Init(pos, rot, flatSize, slope, pFileName, bAuto);
 
 	// ポインタをかえす
 	return pPetal;
@@ -69,12 +70,13 @@ CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D
 //==================================================================================
 // 初期化処理
 //==================================================================================
-HRESULT CPetal::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName)
+HRESULT CPetal::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto)
 {
 	// 形の保存 (マイナスが入っても形が壊れないよう正の値にする)
 	m_flatSize = D3DXVECTOR2(fabsf(flatSize.x), fabsf(flatSize.y));
 	m_fSlopeWidth = fabsf(slope.x);
 	m_fSlopeHeight = slope.y;
+	m_bAuto = bAuto;
 	m_bRide = false;
 
 	// 箱オブジェクトとして初期化する (サイズは斜面まで含めた足場全体)
@@ -123,8 +125,8 @@ void CPetal::Update(void)
 	bool bOnFlat = false;		// 真ん中の平らな面に乗っているか
 	bool bLand = PetalCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), &bOnFlat);
 
-	// バウンドできるところ(真ん中の平らな面)に乗っている間だけ、表示を出す
-	UpdatePrompt(bLand && bOnFlat);
+	// SPACEで飛ぶ花弁だけ、バウンドできるところ(真ん中の平らな面)に乗っている間に表示を出す
+	UpdatePrompt(m_bAuto == false && bLand && bOnFlat);
 
 	// 乗っていなければ何もしない
 	if (bLand == false)
@@ -136,13 +138,45 @@ void CPetal::Update(void)
 	pPlayer->SetLanding();
 	pPlayer->ResetJumpCount();
 
-	// 真ん中の平らな面に乗ってSPACEを押した瞬間なら、上にバウンドさせる
-	if (bOnFlat == true && pKey != nullptr && pKey->GetTrigger(DIK_SPACE))
+	bool bLaunch = false;		// このフレームでプレイヤーを飛ばすか
+
+	// 触れたら飛ぶ花弁は、斜面でも平らな面でも乗った瞬間に飛ばす
+	if (m_bAuto == true)
 	{
-		// プレイヤーを上に飛ばす
-		pPlayer->Bounce(PETAL_BOUNCE_POWER);
+		bLaunch = true;
+	}
+	// SPACEで飛ぶ花弁は、真ん中の平らな面に乗ってSPACEを押した瞬間に飛ばす
+	else if (bOnFlat == true && pKey != nullptr && pKey->GetTrigger(DIK_SPACE))
+	{
+		bLaunch = true;
+	}
+
+	// 飛ばすなら、花弁の向いている方向へプレイヤーを飛ばす
+	if (bLaunch == true)
+	{
+		// 花弁の向きから飛ぶ方向を求め、勢いを掛ける
+		pPlayer->Bounce(GetLaunchDirection() * PETAL_BOUNCE_POWER);
 		m_bRide = false;
 	}
+}
+
+//==================================================================================
+// 飛ぶ方向を求める (モデルの上方向。角度0なら真上)
+//==================================================================================
+D3DXVECTOR3 CPetal::GetLaunchDirection(void)
+{
+	const D3DXVECTOR3 rot = *GetRot();		// 花弁の角度
+	D3DXMATRIX mtxRot;						// 花弁の回転マトリックス
+	D3DXVECTOR3 dir;						// 飛ぶ方向
+	const D3DXVECTOR3 up(0.0f, 1.0f, 0.0f);	// 回転させる前の上方向
+
+	// モデルの描画と同じ順番で回転させ、モデルの上方向を求める
+	D3DXMatrixRotationYawPitchRoll(&mtxRot, rot.y, rot.x, rot.z);
+	D3DXVec3TransformNormal(&dir, &up, &mtxRot);
+
+	// 長さを1にそろえる
+	D3DXVec3Normalize(&dir, &dir);
+	return dir;
 }
 
 //==================================================================================
@@ -198,7 +232,7 @@ bool CPetal::GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat)
 }
 
 //==================================================================================
-// 上に乗る当たり判定 (乗ったらtrue)
+// 上に乗る当たり判定
 //==================================================================================
 bool CPetal::PetalCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRadius, bool* pOnFlat)
 {

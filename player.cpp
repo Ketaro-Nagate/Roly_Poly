@@ -40,6 +40,8 @@
 #define GRAVITY D3DXVECTOR3(0.0f, 7.0f, 0.0f)		// 重力
 #define MAX_JUMP		(2)			// 着地までに何回までジャンプ出来るか
 #define GAMEEND_TIME	(240)		// 死亡カウント開始から遷移までの時間
+#define LAUNCH_AIR_DECAY	(0.96f)		// 飛ばされた横の勢いが、空中で1フレームごとに残る割合
+#define LAUNCH_LAND_DECAY	(0.6f)		// 飛ばされた横の勢いが、着地中に1フレームごとに残る割合
 
 #define TURN_SPEED			(0.05f)		// 通常の旋回速度
 #define DRIFT_TURN_SPEED	(0.02f)		// ドリフト中の旋回速度 (自動でドリフト方向に曲がる)
@@ -124,6 +126,7 @@ CPlayer::CPlayer()
 	m_nExitCount = 0;
 	m_bLanding = false;
 	m_bLandingNext = false;
+	m_moveLaunch = NULL_D3DXVECTOR3;
 	m_pDriftParticle = nullptr;
 }
 
@@ -392,40 +395,40 @@ void CPlayer::Update(void)
 		DeadProcessing();
 	}
 
-	// 回転速度の操作
-	if (pKey->GetTrigger(DIK_R))
+	// 操作できるときだけ、回転速度・感度を調整する
+	// (配置モード中はR/F/T/Gをモデルの回転に使うので、ここでは反応させない)
+	if (m_bControl == true)
 	{
-		m_fRotationSpeed += 0.01;
-	}
-	else if (pKey->GetTrigger(DIK_F))
-	{
-		m_fRotationSpeed -= 0.01;
+		// 回転速度の操作
+		if (pKey->GetTrigger(DIK_R))
+		{
+			m_fRotationSpeed += 0.01;
+		}
+		else if (pKey->GetTrigger(DIK_F))
+		{
+			m_fRotationSpeed -= 0.01;
+		}
+
+		// 回転感度の操作
+		if (pKey->GetTrigger(DIK_T))
+		{
+			m_fSensitivity += 0.001;
+		}
+		else if (pKey->GetTrigger(DIK_G))
+		{
+			m_fSensitivity -= 0.001;
+		}
 	}
 
-	// 回転感度の操作
-	if (pKey->GetTrigger(DIK_T))
+	// プレイヤーを操作しているときだけ、プレイヤーの状態と操作を表示する
+	// (配置モード・カメラ操作モードでは使わないので出さない)
+	if (m_bControl == true)
 	{
-		m_fSensitivity += 0.001;
+		pDebugProc->PrintDebug("[プレイヤー] 位置 X:%.1f Y:%.1f Z:%.1f  移動量 X:%.1f Y:%.1f Z:%.1f\n", m_pos.x, m_pos.y, m_pos.z, m_move.x, m_move.y, m_move.z);
+		pDebugProc->PrintDebug("[プレイヤー] 回転量:%.3f  回転速度:%.2f (R+ / F-)  回転感性:%.3f (T+ / G-)\n", m_fValueRot, m_fRotationSpeed, m_fSensitivity);
+		pDebugProc->PrintDebug("[プレイヤー] 着地中:%d  ドリフト中:%d  時間:%d\n", m_bLanding, m_bDrift, m_nDriftCount);
+		pDebugProc->PrintDebug("[操作] WASD 移動 / SPACE ブレーキ / W + A・D + SPACE ドリフト (W + SPACE で継続、離すと加速)\n");
 	}
-	else if (pKey->GetTrigger(DIK_G))
-	{
-		m_fSensitivity -= 0.001;
-	}
-
-	pDebugProc->PrintDebug("-----------プレイヤー情報-----------\n");
-	pDebugProc->PrintDebug("位置 / X:%f Y:%f Z%f\n", m_pos.x, m_pos.y, m_pos.z);
-	pDebugProc->PrintDebug("角度 / X:%f Y:%f Z%f\n", m_rot.x, m_rot.y, m_rot.z);
-	pDebugProc->PrintDebug("移動量 / X:%f Y:%f Z%f\n", m_move.x, m_move.y, m_move.z);
-	pDebugProc->PrintDebug("回転軸 / X:%f / Y:%f / Z%f\n", m_vecAxis.x, m_vecAxis.y, m_vecAxis.z);
-	pDebugProc->PrintDebug("回転量 / X:%f\n", m_fValueRot);
-	pDebugProc->PrintDebug("回転速度 / %f (R + / F -)\n", m_fRotationSpeed);
-	pDebugProc->PrintDebug("回転感性 / %f (T + / G -)\n", m_fSensitivity);
-	pDebugProc->PrintDebug("-----------プレイヤー操作-----------\n");
-	pDebugProc->PrintDebug("移動 / WASD\n");
-	pDebugProc->PrintDebug("ブレーキ / SPACE\n");
-	pDebugProc->PrintDebug("ドリフト / W + A or D + SPACE で開始、W + SPACE で継続、A/D で曲がり具合をきつく・ゆるく (SPACEを離すと加速)\n");
-	pDebugProc->PrintDebug("ドリフト中 / %d  時間 / %d\n", m_bDrift, m_nDriftCount);
-	pDebugProc->PrintDebug("着地中 / %d\n", m_bLanding);
 
 	//========================
 	// 強制床処理
@@ -790,6 +793,18 @@ void CPlayer::Move(void)
 
 	//--- 移動 ---//
 	m_pos += m_move;
+
+	// 花弁などに飛ばされた横の勢いで動かす (転がる移動とは別に足す)
+	m_pos += m_moveLaunch;
+
+	// 横の勢いを弱める (空中ではゆっくり、着地したらすぐ止まるように)
+	m_moveLaunch *= (m_bLanding == true) ? LAUNCH_LAND_DECAY : LAUNCH_AIR_DECAY;
+
+	// ほとんど止まったら0にする
+	if (D3DXVec3LengthSq(&m_moveLaunch) < 0.01f)
+	{
+		m_moveLaunch = NULL_D3DXVECTOR3;
+	}
 }
 
 //==================================================================================
@@ -932,12 +947,15 @@ void CPlayer::DeadProcessing(void)
 }
 
 //==================================================================================
-// 上にバウンドさせる (花弁などから呼ぶ)
+// 指定した勢いで飛ばす (花弁などから呼ぶ)
 //==================================================================================
-void CPlayer::Bounce(float fPower)
+void CPlayer::Bounce(D3DXVECTOR3 move)
 {
-	// 上向きの移動量を入れる (毎フレーム重力と減衰で弱まっていく)
-	m_move.y = fPower;
+	// 上向きの勢いを入れる (毎フレーム重力と減衰で弱まっていく)
+	m_move.y = move.y;
+
+	// 横の勢いを入れる (転がる移動は毎フレーム作り直されるので、別の移動量として持つ)
+	m_moveLaunch = D3DXVECTOR3(move.x, 0.0f, move.z);
 
 	// 跳んだ瞬間から浮いている扱いにする
 	m_bLanding = false;

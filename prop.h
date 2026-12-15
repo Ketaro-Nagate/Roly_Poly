@@ -49,6 +49,7 @@ public:
 		std::string path;          // モデルファイルのパス
 		D3DXVECTOR2 size;          // 球の半径、キューブの横幅と縦幅、または花弁の平らな面の半幅と半奥行き
 		D3DXVECTOR2 slope;         // 花弁の斜面の横の長さと高さ (花弁以外は使わない)
+		bool bAuto;                // 花弁が触れただけで飛ばすか (花弁以外は使わない)
 		MODEL_TYPE type;           // モデルの種別
 	};
 	CProp();

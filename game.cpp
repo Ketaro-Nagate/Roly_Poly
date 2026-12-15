@@ -223,6 +223,24 @@ void CGame::Update(void)
 	CManager* pManager = CManager::GetManager();
 	CInputKeyboard* pKey = pManager->GetInputKeyboard();
 	CDebugProc* pDebug = pManager->GetDebugProc();
+	CCamera* pDebugCamera = pManager->GetCamera();		// 今のモードを調べるためのカメラ
+
+	//--- 今のモードの名前と、そのモードで使える共通キーを表示する ---//
+	// (配置処理より先に出し、モード名が一番上に来るようにする)
+	if (m_pProp != nullptr && m_pProp->GetSetMode())
+	{
+		pDebug->PrintDebug("========== 配置モード (F2で終了) ==========\n");
+	}
+	else if (pDebugCamera != nullptr && pDebugCamera->IsControl())
+	{
+		pDebug->PrintDebug("========== カメラ操作モード (F3で戻る) ==========\n");
+	}
+	else
+	{
+		pDebug->PrintDebug("========== プレイモード ==========\n");
+		pDebug->PrintDebug("F1 表示切替 / F2 配置モード / F3 カメラ操作モード / F4 半透明化 (%s)\n", m_bOcclusion ? "ON" : "OFF");
+		pDebug->PrintDebug("P ポーズ / O タイマー停止・再開 (%s)\n", m_bTimerStop ? "停止中" : "動作中");
+	}
 
 #ifdef _DEBUG
 	// 配置中のEnterは設置に使うため、ゲームシーンの遷移を止める。
@@ -293,11 +311,6 @@ void CGame::Update(void)
 		pManager->SetMode(m_NextScene);
 	}
 
-	pDebug->PrintDebug("-----------------------------------\n");
-	pDebug->PrintDebug("F1 / DebugPrint\n");
-	pDebug->PrintDebug("P  / ポーズ\n");
-	pDebug->PrintDebug("O  / タイマー停止・再開 (%s)\n", m_bTimerStop ? "停止中" : "動作中");
-	pDebug->PrintDebug("F4 / カメラとの間のモデルの半透明化 (%s)\n", m_bOcclusion ? "ON" : "OFF");
 
 }
 

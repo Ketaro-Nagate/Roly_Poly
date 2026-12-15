@@ -90,6 +90,9 @@
     <ClCompile Include="object2D.cpp">
       <Filter>ソース ファイル\object</Filter>
     </ClCompile>
+    <ClCompile Include="object_mesh.cpp">
+      <Filter>ソース ファイル\object</Filter>
+    </ClCompile>
     <ClCompile Include="object3D.cpp">
       <Filter>ソース ファイル\object</Filter>
     </ClCompile>
@@ -100,6 +103,9 @@
       <Filter>ソース ファイル\object</Filter>
     </ClCompile>
     <ClCompile Include="effect.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
+    <ClCompile Include="mesh_field.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
     <ClCompile Include="field.cpp">
@@ -188,6 +194,9 @@
     <ClInclude Include="effect.h">
       <Filter>ヘッダー ファイル\gameobject</Filter>
     </ClInclude>
+    <ClInclude Include="mesh_field.h">
+      <Filter>ヘッダー ファイル\gameobject</Filter>
+    </ClInclude>
     <ClInclude Include="field.h">
       <Filter>ヘッダー ファイル\gameobject</Filter>
     </ClInclude>
@@ -219,6 +228,9 @@
       <Filter>ヘッダー ファイル\object</Filter>
     </ClInclude>
     <ClInclude Include="object2D.h">
+      <Filter>ヘッダー ファイル\object</Filter>
+    </ClInclude>
+    <ClInclude Include="object_mesh.h">
       <Filter>ヘッダー ファイル\object</Filter>
     </ClInclude>
     <ClInclude Include="object3D.h">

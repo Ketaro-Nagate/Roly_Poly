@@ -21,6 +21,7 @@
 #include "petal.h"
 #include "player.h"
 #include "input.h"
+#include "camera.h"
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
@@ -36,6 +37,59 @@
 #define OCCLUSION_ALPHA		(0.3f)		// カメラとプレイヤーの間にあるモデルの透明度
 #define OCCLUSION_FADE		(0.15f)		// 透明度が目標に近づく速さ (1フレーム)
 #define OCCLUSION_MARGIN	(10.0f)		// 間にあるかの判定で、モデルの箱を広げる量
+
+//==================================================================================
+// WASDの入力をカメラの向きに合わせたワールドのXZ方向へ変える
+// (Shiftの5.0刻み移動が崩れないよう、カメラの向きは一番近いX軸かZ軸にそろえる)
+//==================================================================================
+static void ConvertMoveToCamera(int nRight, int nForward, int* pMoveX, int* pMoveZ)
+{
+	// カメラが取れないときは、今までどおりワールドの向きで動かす
+	*pMoveX = nRight;
+	*pMoveZ = nForward;
+
+	// カメラを取得
+	CCamera* pCamera = CManager::GetManager()->GetCamera();
+
+	// カメラが無ければワールドの向きのまま
+	if (pCamera == nullptr)
+	{
+		return;
+	}
+
+	// 視点から注視点への水平な向き
+	const D3DXVECTOR3 posV = pCamera->GetPosV();		// 視点
+	const D3DXVECTOR3 posR = pCamera->GetPosR();		// 注視点
+	const float fFrontX = posR.x - posV.x;				// カメラ前方のX成分
+	const float fFrontZ = posR.z - posV.z;				// カメラ前方のZ成分
+
+	// 真上から見下ろしていて向きが決まらないときは、ワールドの向きのまま
+	if (fabsf(fFrontX) < 0.0001f && fabsf(fFrontZ) < 0.0001f)
+	{
+		return;
+	}
+
+	int nFrontX = 0;		// 前方をX軸かZ軸にそろえたX成分
+	int nFrontZ = 0;		// 前方をX軸かZ軸にそろえたZ成分
+
+	// X成分の方が大きければX軸、そうでなければZ軸を前方にする
+	if (fabsf(fFrontX) >= fabsf(fFrontZ))
+	{
+		nFrontX = (fFrontX >= 0.0f) ? 1 : -1;
+	}
+	else
+	{
+		nFrontZ = (fFrontZ >= 0.0f) ? 1 : -1;
+	}
+
+	// 右方向は前方をY軸まわりに90度回した向き
+	const int nRightX = nFrontZ;		// 右方向のX成分
+	const int nRightZ = -nFrontX;		// 右方向のZ成分
+
+	// 入力を前方と右方向に分けてワールドの方向へ変える
+	*pMoveX = nRight * nRightX + nForward * nFrontX;
+	*pMoveZ = nRight * nRightZ + nForward * nFrontZ;
+}
 
 //==================================================================================
 // コンストラクタ
@@ -164,6 +218,7 @@ void CProp::LoadProp(std::istream& readfile)
             info.index = static_cast<int>(m_vModelInfo.size());
             info.size = D3DXVECTOR2(0.0f, 0.0f);
             info.slope = D3DXVECTOR2(0.0f, 0.0f);
+            info.bAuto = false;
             info.type = ballDefinition ? ModelInfo::MODEL_BALL : cubeDefinition ? ModelInfo::MODEL_CUBE : ModelInfo::MODEL_PETAL;
 
             // 対応するEND_BALLFILE / END_CUBEFILE / END_PETALFILEまで、モデル定義ブロックを読み進める。
@@ -191,6 +246,12 @@ void CProp::LoadProp(std::istream& readfile)
                 {
                     info.slope.x = static_cast<float>(std::atof(values[1].c_str()));
                     info.slope.y = static_cast<float>(std::atof(values[2].c_str()));
+                }
+
+                // AUTO: 花弁が触れただけで飛ばすか (1で触れたら飛ぶ、0か書かなければSPACEで飛ぶ)。
+                else if (values[0] == "AUTO" && values.size() >= 2) // 触れたら飛ぶかの項目か判定
+                {
+                    info.bAuto = std::atoi(values[1].c_str()) != 0;
                 }
             }
             if (!info.path.empty()) // モデルパスを取得できたか判定
@@ -400,7 +461,7 @@ bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot)
     // 花弁は箱オブジェクトの一覧に入れ、削除・選択・保存・半透明化を箱と同じように扱う。
     if (info.type == PROP_MODEL_INFO::MODEL_PETAL)
     {
-        CPetal* pPetal = CPetal::Create(pos, rot, info.size, info.slope, info.path.c_str());
+        CPetal* pPetal = CPetal::Create(pos, rot, info.size, info.slope, info.path.c_str(), info.bAuto);
         if (pPetal == nullptr) return false;
 
         pPetal->SetModelIdx(modelIndex);
@@ -457,8 +518,13 @@ void CProp::WriteSetData(void)
             writefile << "SET_PETALFILE\t#[" << info.index << "]\n"
                       << "\tMODEL_FILENAME = " << info.path << "\n"
                       << "\tSIZE = " << info.size.x << " " << info.size.y << "\n"
-                      << "\tSLOPE = " << info.slope.x << " " << info.slope.y << "\n"
-                      << "END_PETALFILE\n\n";
+                      << "\tSLOPE = " << info.slope.x << " " << info.slope.y << "\n";
+
+            // 触れたら飛ぶ花弁のときだけAUTOを書く
+            if (info.bAuto)
+                writefile << "\tAUTO = 1\n";
+
+            writefile << "END_PETALFILE\n\n";
         }
         else
         {
@@ -707,10 +773,15 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
     // 削除範囲をマップ上で水平に動かす
     const float moveSpeed = 5.0f;
 
-    if (pKey->GetPress(DIK_W)) m_PlacementPos.z += moveSpeed;
-    if (pKey->GetPress(DIK_S)) m_PlacementPos.z -= moveSpeed;
-    if (pKey->GetPress(DIK_A)) m_PlacementPos.x -= moveSpeed;
-    if (pKey->GetPress(DIK_D)) m_PlacementPos.x += moveSpeed;
+    const int inputRight = static_cast<int>(pKey->GetPress(DIK_D)) - static_cast<int>(pKey->GetPress(DIK_A));
+    const int inputForward = static_cast<int>(pKey->GetPress(DIK_W)) - static_cast<int>(pKey->GetPress(DIK_S));
+    int moveX = 0;		// ワールドのX方向の移動向き
+    int moveZ = 0;		// ワールドのZ方向の移動向き
+
+    // WASDをカメラの向きに合わせた方向へ変える
+    ConvertMoveToCamera(inputRight, inputForward, &moveX, &moveZ);
+    m_PlacementPos.x += moveSpeed * moveX;
+    m_PlacementPos.z += moveSpeed * moveZ;
 
     // 赤い選択範囲は回転させず、位置だけ更新する
     if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
@@ -865,7 +936,7 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     // Display the current editing mode and how many models are selected.
     if (m_bGroupSelectionActive)
     {
-        pDebug->PrintDebug("[設置] グループ変形モード：選択数=%d、WASD/Space/Ctrl移動、Q/E回転、3で選択へ\n", selectedModelCount);
+        pDebug->PrintDebug("[設置] グループ変形モード：選択数=%d、WASD/Space/Ctrl移動、R/F回転、3で選択へ\n", selectedModelCount);
     }
     else
     {
@@ -881,8 +952,12 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
         const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
         const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
         const bool moveRight = snapMove ? pKey->GetTrigger(DIK_D) : pKey->GetPress(DIK_D);
-        const int moveX = static_cast<int>(moveRight) - static_cast<int>(moveLeft);
-        const int moveZ = static_cast<int>(moveForward) - static_cast<int>(moveBackward);
+        int moveX = 0;		// ワールドのX方向の移動向き
+        int moveZ = 0;		// ワールドのZ方向の移動向き
+
+        // WASDをカメラの向きに合わせた方向へ変える
+        ConvertMoveToCamera(static_cast<int>(moveRight) - static_cast<int>(moveLeft),
+            static_cast<int>(moveForward) - static_cast<int>(moveBackward), &moveX, &moveZ);
 
         // 選択範囲をワールド座標上で移動する。
         m_PlacementPos.x += 5.0f * moveX;
@@ -987,10 +1062,16 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     const bool moveRight = snapMove ? pKey->GetTrigger(DIK_D) : pKey->GetPress(DIK_D);
     const bool moveUp = snapMove ? pKey->GetTrigger(DIK_SPACE) : pKey->GetPress(DIK_SPACE);
     const bool moveDown = snapMove ? pKey->GetTrigger(DIK_LCONTROL) : pKey->GetPress(DIK_LCONTROL);
+    int groupMoveX = 0;		// ワールドのX方向の移動向き
+    int groupMoveZ = 0;		// ワールドのZ方向の移動向き
+
+    // WASDをカメラの向きに合わせた方向へ変える
+    ConvertMoveToCamera(static_cast<int>(moveRight) - static_cast<int>(moveLeft),
+        static_cast<int>(moveForward) - static_cast<int>(moveBackward), &groupMoveX, &groupMoveZ);
     const D3DXVECTOR3 moveDelta(
-        5.0f * (static_cast<int>(moveRight) - static_cast<int>(moveLeft)),
+        5.0f * groupMoveX,
         5.0f * (static_cast<int>(moveUp) - static_cast<int>(moveDown)),
-        5.0f * (static_cast<int>(moveForward) - static_cast<int>(moveBackward)));
+        5.0f * groupMoveZ);
 
     for (size_t i = 0; i < m_vSelectedCube.size();)
     {
@@ -1071,8 +1152,8 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     groupCenter /= static_cast<float>(modelCount);
     m_PlacementPos = groupCenter;
 
-    const bool rotateLeft = snapMove ? pKey->GetTrigger(DIK_Q) : pKey->GetPress(DIK_Q);
-    const bool rotateRight = snapMove ? pKey->GetTrigger(DIK_E) : pKey->GetPress(DIK_E);
+    const bool rotateLeft = snapMove ? pKey->GetTrigger(DIK_F) : pKey->GetPress(DIK_F);
+    const bool rotateRight = snapMove ? pKey->GetTrigger(DIK_R) : pKey->GetPress(DIK_R);
     float rotationDelta = 0.0f;
 
     // Shift中は45度ずつ回し、それ以外は連続回転する。
@@ -1365,7 +1446,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     // 削除範囲と重なったモデルを確認して削除する。
     // 1で前のモデル、2で次のモデルを選択する。
     // Display the active mode while the regular placement controls are in use.
-    pDebug->PrintDebug("[設置] 配置モード：1/2モデル選択、3複数選択、Backspace削除\n");
+    pDebug->PrintDebug("[設置] 配置モード：1/2モデル選択、R/F Y軸回転、T/G X軸回転、Y/H Z軸回転、3複数選択、Backspace削除\n");
     const bool previousModel = pKey->GetTrigger(DIK_1);
     const bool nextModel = pKey->GetTrigger(DIK_2);
 
@@ -1427,76 +1508,85 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         }
     };
 
-    moveAxis(m_PlacementPos.x, static_cast<int>(moveRight) - static_cast<int>(moveLeft));
+    int placeMoveX = 0;		// ワールドのX方向の移動向き
+    int placeMoveZ = 0;		// ワールドのZ方向の移動向き
+
+    // WASDをカメラの向きに合わせた方向へ変える
+    ConvertMoveToCamera(static_cast<int>(moveRight) - static_cast<int>(moveLeft),
+        static_cast<int>(moveForward) - static_cast<int>(moveBackward), &placeMoveX, &placeMoveZ);
+
+    moveAxis(m_PlacementPos.x, placeMoveX);
     moveAxis(m_PlacementPos.y, static_cast<int>(moveUp) - static_cast<int>(moveDown));
-    moveAxis(m_PlacementPos.z, static_cast<int>(moveForward) - static_cast<int>(moveBackward));
+    moveAxis(m_PlacementPos.z, placeMoveZ);
 
+    // R/F でY軸、T/G でX軸、Y/H でZ軸を回す (上の段のキーでプラス、下の段のキーでマイナス)。
+    // Shiftを押していないときは押している間だけ連続で回し、Shift中は押した方向の次の45度位置へスナップさせる。
     const bool snapRotation = (pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT));
-    const bool rotateLeft = snapRotation ? pKey->GetTrigger(DIK_Q) : pKey->GetPress(DIK_Q);
-    const bool rotateRight = snapRotation ? pKey->GetTrigger(DIK_E) : pKey->GetPress(DIK_E);
-
-    // Shiftを押していないときは、Q/Eの連続回転を維持する。
-    if (!snapRotation)
+    const auto rotateAxis = [pKey, snapRotation](float& angle, int plusKey, int minusKey)
     {
-        const float rotationSpeed = 0.02f;
+        const bool rotatePlus = snapRotation ? pKey->GetTrigger(plusKey) : pKey->GetPress(plusKey);
+        const bool rotateMinus = snapRotation ? pKey->GetTrigger(minusKey) : pKey->GetPress(minusKey);
+        const int rotationDirection = (rotatePlus ? 1 : 0) - (rotateMinus ? 1 : 0);
 
-        // Qが押されている間だけ、左方向へ少しずつ回転させる。
-        if (rotateLeft) m_PlacementRot.y -= rotationSpeed;
-        // Eが押されている間だけ、右方向へ少しずつ回転させる。
-        if (rotateRight) m_PlacementRot.y += rotationSpeed;
-    }
-    // Shift中は押した方向の次の45度位置へスナップさせる。
-    else
-    {
-        const int rotationDirection = (rotateRight ? 1 : 0) - (rotateLeft ? 1 : 0);
+        // 2つのキーが同時または未入力なら角度を変更しない。
+        if (rotationDirection == 0) return;
 
-        // Q/Eが同時または未入力なら角度を変更しない。
-        if (rotationDirection != 0)
+        // Shiftを押していないときは、少しずつ連続で回転させる。
+        if (!snapRotation)
         {
-            const float snapAngle = 0.25f * D3DX_PI;
-            const float fullRotation = 2.0f * D3DX_PI;
-            float normalizedAngle = fmodf(m_PlacementRot.y, fullRotation);
-
-            // 負の角度を同じ向きの正の一周角度へ正規化する。
-            if (normalizedAngle < 0.0f)
-            {
-                normalizedAngle += fullRotation;
-            }
-
-            const float snapPosition = normalizedAngle / snapAngle;
-            const float nearestSnapPosition = floorf(snapPosition + 0.5f);
-            const bool isAlreadySnapped = fabsf(snapPosition - nearestSnapPosition) < 0.0001f;
-            float targetSnapPosition = nearestSnapPosition;
-
-            // 刻み上なら一段進め、途中角度なら押した方向の次の刻みへ移動する。
-            if (isAlreadySnapped)
-            {
-                targetSnapPosition += static_cast<float>(rotationDirection);
-            }
-            else if (rotationDirection > 0)
-            {
-                targetSnapPosition = ceilf(snapPosition);
-            }
-            else
-            {
-                targetSnapPosition = floorf(snapPosition);
-            }
-
-            float targetAngle = targetSnapPosition * snapAngle;
-
-            // 結果を一周内へ戻し、角度が大きくなり続けないようにする。
-            if (targetAngle >= fullRotation)
-            {
-                targetAngle -= fullRotation;
-            }
-            else if (targetAngle < 0.0f)
-            {
-                targetAngle += fullRotation;
-            }
-
-            m_PlacementRot.y = targetAngle;
+            const float rotationSpeed = 0.02f;
+            angle += rotationSpeed * rotationDirection;
+            return;
         }
-    }
+
+        const float snapAngle = 0.25f * D3DX_PI;
+        const float fullRotation = 2.0f * D3DX_PI;
+        float normalizedAngle = fmodf(angle, fullRotation);
+
+        // 負の角度を同じ向きの正の一周角度へ正規化する。
+        if (normalizedAngle < 0.0f)
+        {
+            normalizedAngle += fullRotation;
+        }
+
+        const float snapPosition = normalizedAngle / snapAngle;
+        const float nearestSnapPosition = floorf(snapPosition + 0.5f);
+        const bool isAlreadySnapped = fabsf(snapPosition - nearestSnapPosition) < 0.0001f;
+        float targetSnapPosition = nearestSnapPosition;
+
+        // 刻み上なら一段進め、途中角度なら押した方向の次の刻みへ移動する。
+        if (isAlreadySnapped)
+        {
+            targetSnapPosition += static_cast<float>(rotationDirection);
+        }
+        else if (rotationDirection > 0)
+        {
+            targetSnapPosition = ceilf(snapPosition);
+        }
+        else
+        {
+            targetSnapPosition = floorf(snapPosition);
+        }
+
+        float targetAngle = targetSnapPosition * snapAngle;
+
+        // 結果を一周内へ戻し、角度が大きくなり続けないようにする。
+        if (targetAngle >= fullRotation)
+        {
+            targetAngle -= fullRotation;
+        }
+        else if (targetAngle < 0.0f)
+        {
+            targetAngle += fullRotation;
+        }
+
+        angle = targetAngle;
+    };
+
+    // 3軸それぞれを回転させる
+    rotateAxis(m_PlacementRot.y, DIK_R, DIK_F);
+    rotateAxis(m_PlacementRot.x, DIK_T, DIK_G);
+    rotateAxis(m_PlacementRot.z, DIK_Y, DIK_H);
 
     // 計算した位置と角度をプレビューへ反映する。
     // Keep every preview rotation component in the project-standard angle range.
@@ -1511,9 +1601,8 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     {
         CreateModelByIndex(m_nPlacementModelIndex, m_PlacementPos, m_PlacementRot);
     }
-    pDebug->PrintDebug("//===============プレビュー表示=============//\n");
-    pDebug->PrintDebug("POS : X / %f \nY / %f \nZ / %f\n", m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z);
-    pDebug->PrintDebug("ROT.y : %f\n",m_PlacementRot.y);
+    pDebug->PrintDebug("[プレビュー] POS X:%.1f Y:%.1f Z:%.1f  ROT X:%.3f Y:%.3f Z:%.3f\n",
+        m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z, m_PlacementRot.x, m_PlacementRot.y, m_PlacementRot.z);
 
     return true;
 #else
