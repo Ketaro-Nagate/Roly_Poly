@@ -156,6 +156,9 @@
     <ClCompile Include="enemy_bird.cpp">
       <Filter>ソース ファイル\gameobject\Enemy</Filter>
     </ClCompile>
+    <ClCompile Include="tutorial.cpp">
+      <Filter>ソース ファイル\Scene</Filter>
+    </ClCompile>
     <ClCompile Include="title.cpp">
       <Filter>ソース ファイル\Scene</Filter>
     </ClCompile>
@@ -286,6 +289,9 @@
     </ClInclude>
     <ClInclude Include="enemy_bird.h">
       <Filter>ヘッダー ファイル\gameobject\Enemy</Filter>
+    </ClInclude>
+    <ClInclude Include="tutorial.h">
+      <Filter>ヘッダー ファイル\Scene</Filter>
     </ClInclude>
     <ClInclude Include="title.h">
       <Filter>ヘッダー ファイル\Scene</Filter>

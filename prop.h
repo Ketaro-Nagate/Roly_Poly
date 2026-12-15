@@ -77,6 +77,9 @@ private:
 	void ReleasePlacementPreview(void);			// 配置プレビューの破棄
 	bool CreatePlacementPreview(void);			// 配置プレビューの生成
 	void ReleaseDeletePreview(void);			// 削除範囲プレビューの破棄
+	bool CreateItemPreview(void);				// アイテム配置プレビューの生成
+	void MovePlacementPos(CInputKeyboard* pKey);	// WASD/Space/Ctrlで配置位置を動かす
+	bool UpdateItemMode(CInputKeyboard* pKey);	// アイテム配置モードを更新する
 	void RestoreDeleteHighlights(void);			// 半透明にしたモデルを元に戻す
 	bool UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey); // 削除範囲モードを更新する
 	bool UpdateSelectMode(CInputKeyboard* pKey); // 選択範囲とグループ変形を更新する
@@ -97,6 +100,7 @@ private:
 
 	bool m_bDebugDelete; // 削除範囲モード
 	bool m_bDebugSelect; // 選択範囲モード
+	bool m_bDebugItem; // アイテム配置モード
 	bool m_bGroupSelectionActive; // グループ変形モード
 	CObject3D_Hit* m_pDeletePreview; // 削除と選択で共有する範囲ポリゴン
 	float m_fAreaHalfSize; // 削除と選択の範囲の半分の大きさ

@@ -90,7 +90,7 @@ void CTitle::Update(void)
 	// ƒGƒ“ƒ^[‚Å‘JˆÚ
 	if (pKey->GetTrigger(DIK_RETURN))
 	{
-		pManager->SetMode(MODE_GAME);
+		pManager->SetMode(MODE_TUTORIAL);
 	}
 	
 }

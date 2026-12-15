@@ -40,6 +40,7 @@ public:
 	typedef enum
 	{
 		MODE_TITLE = 0,
+		MODE_TUTORIAL,
 		MODE_GAME,
 		MODE_RANKING,
 		MODE_MAX
@@ -57,6 +58,7 @@ public:
 	virtual MODE GetMode(void) { return m_mode; }
 
 	virtual CPlayer* GetPlayer(){ return nullptr; }
+	virtual CProp* GetProp(void) { return nullptr; }
 
 private:
 	MODE m_mode;			// 現在のシーンモード

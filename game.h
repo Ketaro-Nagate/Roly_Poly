@@ -54,7 +54,7 @@ public:
 	CPlayer* GetPlayer(void) override { return m_pPlayer; }
 	CLight* GetLight(void) { return m_pLight[0]; }
 	CScore* GetScore(void) { return m_pScore; }
-	CProp* GetProp(void) { return m_pProp; }
+	CProp* GetProp(void) override { return m_pProp; }
 	CEnemyManager* GetEnemyManager(void) { return m_pEnemyManager; }
 	CItemManager* GetItemManager(void) { return m_pItemManager; }
 	void EndScene(CScene::MODE nextmode);

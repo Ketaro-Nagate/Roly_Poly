@@ -1,8 +1,8 @@
 //========================================================================
-// 
+//
 // アイテムの出現管理クラス [item_manager.cpp]
 // Author : Nagate
-// 
+//
 //========================================================================
 
 //************************************************************************
@@ -20,7 +20,7 @@
 #include<functional>
 #include<sstream>
 #include <random>
-#include <iostream>  // std::cout
+#include <iomanip>
 
 //************************************************************************
 // マクロ定義
@@ -33,9 +33,11 @@
 //========================================================================
 CItemManager::CItemManager()
 {
+	m_bWaveEnable = false;
 	m_nTimeLimit = 0;
 	m_nCountCreate = 0;
 	m_nNumPattern = 0;
+	m_nNumItem = 0;
 }
 
 //========================================================================
@@ -48,35 +50,29 @@ CItemManager::~CItemManager()
 //========================================================================
 // 初期化
 //========================================================================
-void CItemManager::Init(void)
+void CItemManager::Init(const char* pFilePath)
 {
 	// アイテム設置情報読み込み
-	LoadFile();
+	LoadFile(pFilePath);
+
+	// 固定配置のアイテムを全部出す
+	for (size_t i = 0; i < m_vFixed.size(); i++)
+	{
+		m_vFixed[i].pItem = CItem::Create(m_vFixed[i].pos, NULL_D3DXVECTOR3, ITEM_MODEL_FILE);
+	}
 }
 
 //========================================================================
 // 終了
 //========================================================================
 void CItemManager::Uninit(void)
-{  
-	// 管理するアイテムを全消去
-	//for (auto iter = m_vpItem.begin();
-	//	iter != m_vpItem.end();)
-	//{
-	//	if ((*iter) != nullptr)
-	//	{// イテレータ内のポインタがnullではないか
-	//		// アイテムの終了処理
-	//		(*iter)->Uninit();
-	//	}
+{
+	// 配置を保存する (取られたアイテムも、置いた位置は残す)
+	SaveFile();
 
-	//	iter++;
-
-	//	// 自身のvectorからの消去
-	//	//iter = m_vpItem.erase(iter);
-	//}
-
-	// vectorを全消去
+	// アイテムの実体はオブジェクト管理側が破棄するので、参照だけ外す
 	m_vpItem.clear();
+	m_vFixed.clear();
 
 	// カウンターを０にする
 	m_nNumItem = 0;
@@ -87,8 +83,11 @@ void CItemManager::Uninit(void)
 //========================================================================
 void CItemManager::Update(void)
 {
-	CManager *pManager = CManager::GetManager();
-	CInputKeyboard *pKey = pManager->GetInputKeyboard();
+	// ランダムウェーブを使わないなら、固定配置だけで何もしない
+	if (m_bWaveEnable == false)
+	{
+		return;
+	}
 
 	// 生成カウンターの更新
 	if (m_vpItem.empty())		// アイテムが生成されているか
@@ -149,9 +148,9 @@ void CItemManager::Update(void)
 //==================================================================================
 // 死んだアイテムが自らを消去
 //==================================================================================
-void CItemManager::Remove(CItem* DeadItem)
+bool CItemManager::Remove(CItem* DeadItem)
 {
-	// vectorから自身を検索
+	// ウェーブで出したアイテムから自身を検索
 	auto iter = std::find(m_vpItem.begin(), m_vpItem.end(), DeadItem);
 
 	// 見つかったら消去
@@ -160,8 +159,68 @@ void CItemManager::Remove(CItem* DeadItem)
 		m_nNumItem--;					// 総数を減らす
 		(*iter)->Uninit();				// ()がないと、iter->Uninit()の返り値のポインタになる
 		m_vpItem.erase(iter);			// イテレータから自身を消去
+		return true;
+	}
+
+	// 固定配置のアイテムから自身を検索
+	for (size_t i = 0; i < m_vFixed.size(); i++)
+	{
+		// 見つかったら、置いた位置は残して実体だけ消す
+		if (m_vFixed[i].pItem == DeadItem)
+		{
+			m_vFixed[i].pItem = nullptr;
+			DeadItem->Uninit();
+			return true;
+		}
+	}
+
+	// 管理していないアイテムだった
+	return false;
+}
+
+//==================================================================================
+// 固定配置のアイテムを追加する
+//==================================================================================
+bool CItemManager::AddFixed(D3DXVECTOR3 pos)
+{
+	// アイテムを生成
+	CItem* pItem = CItem::Create(pos, NULL_D3DXVECTOR3, ITEM_MODEL_FILE);
+
+	// 生成できなければ追加しない
+	if (pItem == nullptr)
+	{
+		return false;
+	}
+
+	// 置いた位置とアイテムを一覧に登録
+	FIXED_INFO info;
+	info.pos = pos;
+	info.pItem = pItem;
+	m_vFixed.push_back(info);
+	return true;
+}
+
+//==================================================================================
+// 固定配置のアイテムを配置から外す
+//==================================================================================
+void CItemManager::RemoveFixed(int nIdx)
+{
+	// 範囲外の番号なら何もしない
+	if (nIdx < 0 || nIdx >= (int)m_vFixed.size())
+	{
 		return;
 	}
+
+	CItem* pItem = m_vFixed[nIdx].pItem;
+
+	// まだ取られていないアイテムなら、実体も終了させる
+	if (pItem != nullptr && !pItem->IsDead())
+	{
+		pItem->Uninit();
+	}
+
+	// 一覧から外す (保存もされなくなる)
+	m_vFixed.erase(m_vFixed.begin() + nIdx);
 }
 
 //==================================================================================
@@ -169,13 +228,11 @@ void CItemManager::Remove(CItem* DeadItem)
 //==================================================================================
 void CItemManager::CallPattern(int nNum)
 {
-	//----- ランダム生成準備 -----//
-	// シードを取得
-	std::random_device seed_gen;
-	// 疑似乱数エンジンを初期化
-	std::mt19937 engine(seed_gen());
-	// ランダム範囲を指定
-	std::uniform_int_distribution<int> dist(0, m_nNumPattern-1);
+	// パターンが無ければ生成しない
+	if (m_nNumPattern <= 0)
+	{
+		return;
+	}
 
 	// 生成パターン数が最大値を超えていないか確認
 	if (nNum > m_nNumPattern)
@@ -183,40 +240,38 @@ void CItemManager::CallPattern(int nNum)
 		nNum = m_nNumPattern;
 	}
 
-	//----- 指定分パターン生成 -----//
-	vector<int> vnUsed;		// すでに生成したパターンのインデックス
+	//----- ランダム生成準備 -----//
+	// シードを取得
+	std::random_device seed_gen;
+	// 疑似乱数エンジンを初期化
+	std::mt19937 engine(seed_gen());
 
+	// パターン番号を並べてシャッフルし、先頭から使うことで同じパターンを2回選ばないようにする
+	vector<int> vnOrder;
+	for (int nCnt = 0; nCnt < m_nNumPattern; nCnt++)
+	{
+		vnOrder.push_back(nCnt);
+	}
+	std::shuffle(vnOrder.begin(), vnOrder.end(), engine);
+
+	//----- 指定分パターン生成 -----//
 	for (int nPattern = 0; nPattern < nNum; nPattern++)
 	{
-		// ランダムにパターンを指定
-		int nRand = -1;
-		bool bloop = true;
-
-		// 値抽選
-		nRand = dist(engine);
-
-		// 生成済でないか確認
-		for (auto it = vnUsed.begin(); it != vnUsed.end();)
-		{
-			if (nRand != *it)
-			{
-				++it;
-			}
-		}
+		const int nIdx = vnOrder[nPattern];		// 生成するパターン
 
 		// 指定パターンのアイテムを生成
-		for (int nCnt = 0; nCnt < m_vPattern[nRand].nNumItem; nCnt++)
+		for (int nCnt = 0; nCnt < m_vPattern[nIdx].nNumItem; nCnt++)
 		{
-			m_vpItem.push_back(CItem::Create(m_vPattern[nRand].vpos[nCnt], NULL_D3DXVECTOR3, "data\\MODEL\\food.x"));
+			m_vpItem.push_back(CItem::Create(m_vPattern[nIdx].vpos[nCnt], NULL_D3DXVECTOR3, ITEM_MODEL_FILE));
+			m_nNumItem++;
 		}
-
 	}
 }
 
 //==================================================================================
 // アイテムの設置情報テキスト読み込み
 //==================================================================================
-void CItemManager::LoadFile(void)
+void CItemManager::LoadFile(const char* pFilePath)
 {
 	std::string line;		// 行データ
 	std::string label;		// ラベル
@@ -224,72 +279,150 @@ void CItemManager::LoadFile(void)
 
 	PATTERN_INFO PatternInfo;		// 一時保存用
 	D3DXVECTOR3 pos;
+	bool bFixed = false;			// SET_FIXEDの中を読んでいるか
 
 	//====== ファイルデータを読み込み ======//
-	std::ifstream readfile("data\\TEXT\\ItemManager.txt");
+	std::ifstream readfile(pFilePath);
 
-	if (readfile.is_open())
+	// 開けなければ何もしない (保存先も覚えないので、空のファイルで上書きもしない)
+	if (!readfile.is_open())
 	{
-		std::cout << "ファイルは開けています\n";
+		return;
 	}
 
-	// ファイルから読み込み
-	if (readfile.is_open())
+	// 保存先にも使うので、読み込んだファイルのパスを覚えておく
+	m_FilePath = pFilePath;
+
+	// １行ずつ読み込む
+	while (std::getline(readfile, line))
 	{
-		if (readfile.eof())
+		std::istringstream iss(line);
+
+		// 空行などを除外
+		if (!(iss >> label))
 		{
-			// すでにファイル終端の状態
-			int n = 0;
+			continue;
 		}
 
-		// １行ずつ読み込む
-		while (std::getline(readfile, line))
+		// 固定配置の読み込み開始
+		if (label == "SET_FIXED")
 		{
-			std::istringstream iss(line);
+			bFixed = true;
+			continue;
+		}
 
-			// 空行などを除外
-			if (!(iss >> label))
+		// 固定配置の読み込み終了
+		if (label == "END_FIXED")
+		{
+			bFixed = false;
+			continue;
+		}
+
+		// アイテムの読み込み開始
+		if (label == "SET_PATTERN")
+		{// 次の読み込みに備える
+			PatternInfo.vpos.clear();
+			PatternInfo.nNumItem = 0;
+			PatternInfo.nIdx = -1;
+			continue;
+		}
+
+		// アイテムの生成
+		if (label == "END_PATTERNSET")
+		{
+			// ここでセットパターンを登録する
+			m_vPattern.push_back(PatternInfo);
+			m_nNumPattern++;
+			continue;
+		}
+
+		// 項目名と = を読み込む
+		if (!(iss >> equal) || equal != '=')
+		{
+			continue;
+		}
+
+		// ランダムウェーブを動かすか
+		if (label == "WAVE_ENABLE")
+		{
+			int nEnable = 0;
+			iss >> nEnable;
+			m_bWaveEnable = (nEnable != 0);
+		}
+		else if (label == "POS")
+		{// 位置を読み込み
+			iss >> pos.x >> pos.y >> pos.z;
+
+			// 固定配置の中なら固定配置に、そうでなければパターンに入れる
+			if (bFixed)
 			{
-				continue;
+				FIXED_INFO info;
+				info.pos = pos;
+				info.pItem = nullptr;
+				m_vFixed.push_back(info);
 			}
-
-			// アイテムの読み込み開始
-			if (label == "SET_PATTERN")
-			{// 次の読み込みに備える
-				PatternInfo.vpos.clear();
-				PatternInfo.nNumItem = 0;
-				PatternInfo.nIdx = -1;
-				continue;
-			}
-
-			// アイテムの生成
-			if (label == "END_PATTERNSET")
+			else
 			{
-				// ここでセットパターンを登録する
-				m_vPattern.push_back(PatternInfo);
-				m_nNumPattern++;
-				continue;
-			}
-
-			// 項目名と = を読み込む
-			if (!(iss >> equal) || equal != '=')
-			{
-				continue;
-			}
-
-			if (label == "POS")
-			{// 位置を読み込み
-				iss >> pos.x >> pos.y >> pos.z;
 				PatternInfo.vpos.push_back(pos);		// 値を保存
 				PatternInfo.nNumItem++;					// カウント増
 			}
-			else if (label == "ID")
-			{// インデックスを読み込み
-				iss >> PatternInfo.nIdx;
-			}
+		}
+		else if (label == "ID")
+		{// インデックスを読み込み
+			iss >> PatternInfo.nIdx;
 		}
 	}
 
 	// 読み込みファイルを閉じる
 	readfile.close();
+}
+
+//==================================================================================
+// アイテムの設置情報テキスト書き出し
+//==================================================================================
+void CItemManager::SaveFile(void)
+{
+	// ファイルを読み込めていなければ、書き出し先が分からないので何もしない
+	if (m_FilePath.empty())
+	{
+		return;
+	}
+
+	// 読み込んだファイルへ書き出す (開けなければ何もしない)
+	std::ofstream writefile(m_FilePath);
+	if (!writefile.is_open())
+	{
+		return;
+	}
+
+	writefile << std::fixed << std::setprecision(1);
+
+	//--- ヘッダーと設定 ---//
+	writefile << "//===================================================================================\n"
+			  << "// ItemManager\n"
+			  << "//===================================================================================\n\n"
+			  << "WAVE_ENABLE = " << (m_bWaveEnable ? 1 : 0) << "\n\n";
+
+	//--- 固定配置 (置いたときの位置) ---//
+	writefile << "SET_FIXED\n";
+	for (size_t i = 0; i < m_vFixed.size(); i++)
+	{
+		const D3DXVECTOR3& fixedPos = m_vFixed[i].pos;
+		writefile << "POS = " << fixedPos.x << " " << fixedPos.y << " " << fixedPos.z << "\n";
+	}
+	writefile << "END_FIXED\n\n";
+
+	//--- ランダムウェーブのパターン ---//
+	for (size_t i = 0; i < m_vPattern.size(); i++)
+	{
+		const PATTERN_INFO& pattern = m_vPattern[i];
+
+		writefile << "SET_PATTERN\n";
+		for (size_t nCnt = 0; nCnt < pattern.vpos.size(); nCnt++)
+		{
+			writefile << "POS = " << pattern.vpos[nCnt].x << " " << pattern.vpos[nCnt].y << " " << pattern.vpos[nCnt].z << "\n";
+		}
+		writefile << "ID = " << pattern.nIdx << "\n"
+				  << "END_PATTERNSET\n\n";
+	}
 }

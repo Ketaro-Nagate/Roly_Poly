@@ -150,8 +150,8 @@ void CCamera::Update(void)
 		}
 		else	// カメラ操作モード
 		{
-			CGame* pGame = dynamic_cast<CGame*>(pScene);					// ゲームシーンへのポインタ
-			CProp* pProp = (pGame != nullptr) ? pGame->GetProp() : nullptr;	// オブジェクト配置
+			// ゲーム・チュートリアルなど、配置を持つシーンから取得する
+			CProp* pProp = pScene->GetProp();								// オブジェクト配置
 
 			// オブジェクト配置中か
 			if (pProp != nullptr && pProp->GetSetMode())

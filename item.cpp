@@ -152,8 +152,12 @@ void CItem::Update(void)
 			CScore* pScore = pGame->GetScore();
 			pScore->AddScore(100);
 
-			// 終了処理
-			pItemManager->Remove(this);
+			// アイテムマネージャー側で一覧から外して終了処理する
+			// (どこにも管理されていないアイテムなら、自分で終了する)
+			if (pItemManager == nullptr || !pItemManager->Remove(this))
+			{
+				Uninit();
+			}
 			return;
 		}
 	}

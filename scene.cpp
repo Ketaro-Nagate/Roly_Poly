@@ -11,6 +11,7 @@
 #include "scene.h"
 #include "game.h"
 #include "title.h"
+#include "tutorial.h"
 #include "ranking.h"
 
 //**********************************************************************************
@@ -75,6 +76,10 @@ CScene* CScene::Create(MODE mode)
 	{
 	case MODE_TITLE:			// タイトルシーン生成
 		pScene = new CTitle;
+		break;
+
+	case MODE_TUTORIAL:			// チュートリアルシーン生成
+		pScene = new CTutorial;
 		break;
 
 	case MODE_GAME:				// ゲームシーン生成

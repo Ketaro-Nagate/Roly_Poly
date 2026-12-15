@@ -22,6 +22,8 @@
 #include "player.h"
 #include "input.h"
 #include "camera.h"
+#include "game.h"
+#include "item_manager.h"
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
@@ -44,6 +46,19 @@
 #define AREA_RESIZE_FAST	(20.0f)		// Shift+Q/Eを押している間、1フレームで変わる大きさ
 #define SELECTED_ALPHA		(0.8f)		// 選択中のモデルの透明度
 #define PLACEMENT_FAST_RATE	(4.0f)		// 右Shift中のWASD移動の速さの倍率
+#define ITEM_AREA_RADIUS	(40.0f)		// 削除範囲に入っているか調べるときのアイテムの半径
+
+//==================================================================================
+// 今の場面のアイテムマネージャーを取得する (ゲーム以外の場面ならnullptr)
+//==================================================================================
+static CItemManager* GetItemManager(void)
+{
+	// ゲームシーンのときだけアイテムマネージャーがある
+	CGame* pGame = dynamic_cast<CGame*>(CManager::GetManager()->GetScene());
+	if (pGame == nullptr) return nullptr;
+
+	return pGame->GetItemManager();
+}
 
 //==================================================================================
 // WASDの入力をカメラの向きに合わせたワールドのXZ方向へ変える
@@ -110,6 +125,7 @@ CProp::CProp()
 	m_bDebugPlacement = false;
 	m_bDebugDelete = false;
 	m_bDebugSelect = false;
+	m_bDebugItem = false;
 	m_bGroupSelectionActive = false;
 	m_pPlacementPreview = nullptr;
 	m_pDeletePreview = nullptr;
@@ -138,6 +154,7 @@ void CProp::Unload(void)
     m_bDebugPlacement = false;
     m_bDebugDelete = false;
     m_bDebugSelect = false;
+    m_bDebugItem = false;
     m_bGroupSelectionActive = false;
     m_vSelectedCube.clear();
     m_vSelectedBall.clear();
@@ -757,6 +774,22 @@ void CProp::RestoreDeleteHighlights(void)
 
         pBall->SetAlpha(1.0f);
     }
+
+    // アイテムマネージャーがなければアイテムは無い
+    CItemManager* pItemManager = GetItemManager();
+    if (pItemManager == nullptr) return;
+
+    // 固定配置のアイテムを不透明に戻す
+    const std::vector<CItemManager::FIXED_INFO>* pFixed = pItemManager->GetFixed();
+    for (size_t i = 0; i < pFixed->size(); ++i)
+    {
+        CItem* pItem = (*pFixed)[i].pItem;
+
+        // 取られたアイテムと、破棄待ちのアイテムは無視する
+        if (pItem == nullptr || pItem->IsDead()) continue;
+
+        pItem->SetAlpha(1.0f);
+    }
 }
 
 //==================================================================================
@@ -907,6 +940,23 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
         pBall->SetAlpha(isOverlapping ? 0.45f : 1.0f);
     }
 
+    // 範囲に重なっている固定配置のアイテムを半透明にする
+    CItemManager* pItemManager = GetItemManager();
+    if (pItemManager != nullptr)
+    {
+        const std::vector<CItemManager::FIXED_INFO>* pFixed = pItemManager->GetFixed();
+        for (size_t i = 0; i < pFixed->size(); ++i)
+        {
+            CItem* pItem = (*pFixed)[i].pItem;
+
+            // 取られたアイテムと、破棄待ちのアイテムは無視する
+            if (pItem == nullptr || pItem->IsDead()) continue;
+
+            const bool isOverlapping = IsInsideDeleteArea((*pFixed)[i].pos, ITEM_AREA_RADIUS, ITEM_AREA_RADIUS);
+            pItem->SetAlpha(isOverlapping ? 0.45f : 1.0f);
+        }
+    }
+
     // Enterで半透明になっている箱オブジェクトをすべて削除する
     if (pKey->GetTrigger(DIK_RETURN))
     {
@@ -990,8 +1040,121 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
                 if (m_nCntModel > 0) --m_nCntModel;
             }
         }
+
+        // Enterで範囲に重なっている固定配置のアイテムを配置から消す
+        if (pItemManager != nullptr)
+        {
+            const std::vector<CItemManager::FIXED_INFO>* pFixed = pItemManager->GetFixed();
+            for (int i = static_cast<int>(pFixed->size()) - 1; i >= 0; --i)
+            {
+                // 削除範囲に入っているアイテムだけ、実体ごと配置から外す (保存もされなくなる)
+                if (IsInsideDeleteArea((*pFixed)[i].pos, ITEM_AREA_RADIUS, ITEM_AREA_RADIUS))
+                {
+                    pItemManager->RemoveFixed(i);
+                }
+            }
+        }
     }
 
+    return true;
+}
+
+//==================================================================================
+// アイテム配置プレビューの生成
+//==================================================================================
+bool CProp::CreateItemPreview(void)
+{
+    // アイテムのモデルを今のプレビュー位置に生成する
+    m_pPlacementPreview = CObjectX::Create(m_PlacementPos, NULL_D3DXVECTOR3, ITEM_MODEL_FILE);
+
+    // モデルの読み込みに失敗したら中断する
+    if (m_pPlacementPreview == nullptr) return false;
+
+    // プレビューは半透明にする
+    m_pPlacementPreview->SetAlpha(0.45f);
+    return true;
+}
+
+//==================================================================================
+// WASD/Space/Ctrlで配置位置を動かす
+// (左Shift中は5.0刻み、右Shift中は速く、WASDはカメラの向き基準)
+//==================================================================================
+void CProp::MovePlacementPos(CInputKeyboard* pKey)
+{
+    const bool snapMove = pKey->GetPress(DIK_LSHIFT);		// 左Shiftで5.0刻みに移動
+    const bool fastMove = !snapMove && pKey->GetPress(DIK_RSHIFT);		// 右Shiftで速く移動
+    const float moveSpeed = fastMove ? 5.0f * PLACEMENT_FAST_RATE : 5.0f;	// このフレームの移動量
+    const float moveStep = 5.0f;
+    const bool moveForward = snapMove ? pKey->GetTrigger(DIK_W) : pKey->GetPress(DIK_W);
+    const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
+    const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
+    const bool moveRight = snapMove ? pKey->GetTrigger(DIK_D) : pKey->GetPress(DIK_D);
+    const bool moveUp = snapMove ? pKey->GetTrigger(DIK_SPACE) : pKey->GetPress(DIK_SPACE);
+    const bool moveDown = snapMove ? pKey->GetTrigger(DIK_LCONTROL) : pKey->GetPress(DIK_LCONTROL);
+
+    // Shift中は各軸を移動方向の次の5.0刻みへ進め、通常時は押している間だけ連続移動する。
+    const auto moveAxis = [snapMove, moveSpeed, moveStep](float& position, int direction)
+    {
+        // 反対方向の入力が同時に押された軸は移動させない。
+        if (direction == 0) return;
+
+        // Shift中は押した方向にある次の5.0刻みへ位置を揃える。
+        if (snapMove)
+        {
+            const float stepIndex = position / moveStep;
+            position = (direction > 0 ? floorf(stepIndex) + 1.0f : ceilf(stepIndex) - 1.0f) * moveStep;
+        }
+        // Shiftを押していない間は従来どおり毎フレーム移動する。
+        else
+        {
+            position += moveSpeed * direction;
+        }
+    };
+
+    int placeMoveX = 0;		// ワールドのX方向の移動向き
+    int placeMoveZ = 0;		// ワールドのZ方向の移動向き
+
+    // WASDをカメラの向きに合わせた方向へ変える
+    ConvertMoveToCamera(static_cast<int>(moveRight) - static_cast<int>(moveLeft),
+        static_cast<int>(moveForward) - static_cast<int>(moveBackward), &placeMoveX, &placeMoveZ);
+
+    moveAxis(m_PlacementPos.x, placeMoveX);
+    moveAxis(m_PlacementPos.y, static_cast<int>(moveUp) - static_cast<int>(moveDown));
+    moveAxis(m_PlacementPos.z, placeMoveZ);
+}
+
+//==================================================================================
+// アイテム配置モードを更新する
+//==================================================================================
+bool CProp::UpdateItemMode(CInputKeyboard* pKey)
+{
+    // キーボード入力を取得できない場合は中断する
+    if (pKey == nullptr) return false;
+
+    // 操作説明を表示
+    CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
+    // アイテムマネージャーがなければ置けない
+    CItemManager* pItemManager = GetItemManager();
+    if (pItemManager == nullptr) return false;
+
+    pDebug->PrintDebug("[設置] アイテム配置モード：配置数=%d、WASD/Space/Ctrl移動、Enter配置、3で配置モードへ\n", static_cast<int>(pItemManager->GetFixed()->size()));
+
+    // 配置位置を動かす
+    MovePlacementPos(pKey);
+
+    // プレビューを配置位置に合わせる
+    if (m_pPlacementPreview != nullptr && !m_pPlacementPreview->IsDead())
+    {
+        m_pPlacementPreview->SetPos(m_PlacementPos);
+    }
+
+    // Enterでプレビューの位置にアイテムを置く
+    if (pKey->GetTrigger(DIK_RETURN))
+    {
+        pItemManager->AddFixed(m_PlacementPos);
+    }
+
+    pDebug->PrintDebug("[プレビュー] POS X:%.1f Y:%.1f Z:%.1f\n", m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z);
     return true;
 }
 
@@ -1008,11 +1171,11 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     // Display the current editing mode and how many models are selected.
     if (m_bGroupSelectionActive)
     {
-        pDebug->PrintDebug("[設置] グループ変形モード：選択数=%d、WASD/Space/Ctrl移動、R/F回転、3で選択へ\n", selectedModelCount);
+        pDebug->PrintDebug("[設置] グループ変形モード：選択数=%d、WASD/Space/Ctrl移動、R/F回転、5で選択へ\n", selectedModelCount);
     }
     else
     {
-        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Q/E範囲縮小・拡大、Enter追加・解除、4で変形、3で終了（選択中は半透明）\n", selectedModelCount);
+        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Q/E範囲縮小・拡大、Enter追加・解除、6で変形、5で終了（選択中は半透明）\n", selectedModelCount);
     }
 
     const bool anyShift = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);	// どちらかのShiftが押されているか (回転・拡縮用)
@@ -1377,6 +1540,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
             m_bDebugPlacement = false;
             m_bDebugDelete = false;
             m_bDebugSelect = false;
+            m_bDebugItem = false;
             m_bGroupSelectionActive = false;
             m_vSelectedCube.clear();
             m_vSelectedBall.clear();
@@ -1392,6 +1556,42 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
 
     // 配置モード外では、配置用のキー入力を処理しない。
     if (!m_bDebugPlacement) return false;
+
+    // 3キーでアイテム配置モードに入り、もう一度押すと配置モードへ戻る (削除・複数選択中は使わない)
+    if (!m_bDebugDelete && !m_bDebugSelect && pKey->GetTrigger(DIK_3))
+    {
+        // 今のプレビューを消して、モードに合わせたプレビューを作り直す
+        ReleasePlacementPreview();
+
+        // アイテム配置モードに入る (アイテムマネージャーがある場面だけ)
+        if (!m_bDebugItem && GetItemManager() != nullptr)
+        {
+            m_bDebugItem = true;
+
+            // アイテムのプレビューを作れなければ、配置モードのままにする
+            if (!CreateItemPreview())
+            {
+                m_bDebugItem = false;
+            }
+        }
+        // 配置モードへ戻る
+        else
+        {
+            m_bDebugItem = false;
+        }
+
+        // 配置モードのプレビューを作り直し、できなければ配置モードを安全に終了する
+        if (!m_bDebugItem && !CreatePlacementPreview())
+        {
+            m_bDebugPlacement = false;
+            CManager::GetManager()->GetCamera()->SwitchControl(false);
+            pPlayer->SwitchControl(true);
+            return false;
+        }
+    }
+
+    // アイテム配置モード中は、アイテムの配置だけ行う
+    if (m_bDebugItem) return UpdateItemMode(pKey);
 
     // Backspaceでモデル配置モードと範囲削除モードを切り替える
     if (!m_bDebugSelect && pKey->GetTrigger(DIK_BACK))
@@ -1449,9 +1649,9 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     }
 
     // 削除モード中は配置の操作を受け付けず、範囲とモデルだけ更新する
-    // 3キーで範囲選択に入り、もう一度押すと配置モードへ戻る。
-    // Key 3 enters selection mode, returns from transform to selection, or exits selection.
-    if (!m_bDebugDelete && pKey->GetTrigger(DIK_3))
+    // 5キーで範囲選択に入り、もう一度押すと配置モードへ戻る。
+    // Key 5 enters selection mode, returns from transform to selection, or exits selection.
+    if (!m_bDebugDelete && pKey->GetTrigger(DIK_5))
     {
         if (!m_bDebugSelect)
         {
@@ -1529,8 +1729,8 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         }
     }
 
-    // Key 4 starts group transformation after at least one model was selected.
-    if (m_bDebugSelect && !m_bGroupSelectionActive && pKey->GetTrigger(DIK_4))
+    // Key 6 starts group transformation after at least one model was selected.
+    if (m_bDebugSelect && !m_bGroupSelectionActive && pKey->GetTrigger(DIK_6))
     {
         // 選択済みモデルが1つ以上ある場合に変形モードへ切り替える。
         if (!m_vSelectedCube.empty() || !m_vSelectedBall.empty())
@@ -1546,7 +1746,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     // 削除範囲と重なったモデルを確認して削除する。
     // 1で前のモデル、2で次のモデルを選択する。
     // Display the active mode while the regular placement controls are in use.
-    pDebug->PrintDebug("[設置] 配置モード：1/2モデル選択、R/F Y軸回転、T/G X軸回転、Y/H Z軸回転、3複数選択、Backspace削除\n");
+    pDebug->PrintDebug("[設置] 配置モード：1/2モデル選択、R/F Y軸回転、T/G X軸回転、Y/H Z軸回転、3アイテム配置、5複数選択、Backspace削除\n");
     const bool previousModel = pKey->GetTrigger(DIK_1);
     const bool nextModel = pKey->GetTrigger(DIK_2);
 
@@ -1579,46 +1779,8 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         m_pPlacementPreview->SetAlpha(0.45f);
     }
 
-    const bool snapMove = pKey->GetPress(DIK_LSHIFT);		// 左Shiftで5.0刻みに移動
-    const bool fastMove = !snapMove && pKey->GetPress(DIK_RSHIFT);		// 右Shiftで速く移動
-    const float moveSpeed = fastMove ? 5.0f * PLACEMENT_FAST_RATE : 5.0f;	// このフレームの移動量
-    const float moveStep = 5.0f;
-    const bool moveForward = snapMove ? pKey->GetTrigger(DIK_W) : pKey->GetPress(DIK_W);
-    const bool moveBackward = snapMove ? pKey->GetTrigger(DIK_S) : pKey->GetPress(DIK_S);
-    const bool moveLeft = snapMove ? pKey->GetTrigger(DIK_A) : pKey->GetPress(DIK_A);
-    const bool moveRight = snapMove ? pKey->GetTrigger(DIK_D) : pKey->GetPress(DIK_D);
-    const bool moveUp = snapMove ? pKey->GetTrigger(DIK_SPACE) : pKey->GetPress(DIK_SPACE);
-    const bool moveDown = snapMove ? pKey->GetTrigger(DIK_LCONTROL) : pKey->GetPress(DIK_LCONTROL);
-
-    // Shift中は各軸を移動方向の次の5.0刻みへ進め、通常時は押している間だけ連続移動する。
-    const auto moveAxis = [snapMove, moveSpeed, moveStep](float& position, int direction)
-    {
-        // 反対方向の入力が同時に押された軸は移動させない。
-        if (direction == 0) return;
-
-        // Shift中は押した方向にある次の5.0刻みへ位置を揃える。
-        if (snapMove)
-        {
-            const float stepIndex = position / moveStep;
-            position = (direction > 0 ? floorf(stepIndex) + 1.0f : ceilf(stepIndex) - 1.0f) * moveStep;
-        }
-        // Shiftを押していない間は従来どおり毎フレーム移動する。
-        else
-        {
-            position += moveSpeed * direction;
-        }
-    };
-
-    int placeMoveX = 0;		// ワールドのX方向の移動向き
-    int placeMoveZ = 0;		// ワールドのZ方向の移動向き
-
-    // WASDをカメラの向きに合わせた方向へ変える
-    ConvertMoveToCamera(static_cast<int>(moveRight) - static_cast<int>(moveLeft),
-        static_cast<int>(moveForward) - static_cast<int>(moveBackward), &placeMoveX, &placeMoveZ);
-
-    moveAxis(m_PlacementPos.x, placeMoveX);
-    moveAxis(m_PlacementPos.y, static_cast<int>(moveUp) - static_cast<int>(moveDown));
-    moveAxis(m_PlacementPos.z, placeMoveZ);
+    // WASD/Space/Ctrlで配置位置を動かす
+    MovePlacementPos(pKey);
 
     // R/F でY軸、T/G でX軸、Y/H でZ軸を回す (上の段のキーでプラス、下の段のキーでマイナス)。
     // Shiftを押していないときは押している間だけ連続で回し、Shift中は押した方向の次の45度位置へスナップさせる。
