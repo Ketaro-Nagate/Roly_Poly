@@ -37,6 +37,12 @@
 #define OCCLUSION_ALPHA		(0.3f)		// カメラとプレイヤーの間にあるモデルの透明度
 #define OCCLUSION_FADE		(0.15f)		// 透明度が目標に近づく速さ (1フレーム)
 #define OCCLUSION_MARGIN	(10.0f)		// 間にあるかの判定で、モデルの箱を広げる量
+#define AREA_HALF_SIZE		(50.0f)		// 削除・選択範囲の半分の大きさ (最初の値)
+#define AREA_HALF_SIZE_MIN	(10.0f)		// 選択範囲の半分の大きさの最小
+#define AREA_HALF_SIZE_MAX	(1000.0f)	// 選択範囲の半分の大きさの最大
+#define AREA_RESIZE_SPEED	(2.0f)		// Q/Eを押している間、1フレームで変わる大きさ
+#define AREA_RESIZE_STEP	(10.0f)		// Shift+Q/Eで1回に変わる大きさ
+#define SELECTED_ALPHA		(0.8f)		// 選択中のモデルの透明度
 
 //==================================================================================
 // WASDの入力をカメラの向きに合わせたワールドのXZ方向へ変える
@@ -106,6 +112,7 @@ CProp::CProp()
 	m_bGroupSelectionActive = false;
 	m_pPlacementPreview = nullptr;
 	m_pDeletePreview = nullptr;
+	m_fAreaHalfSize = AREA_HALF_SIZE;
 	m_PlacementPos = NULL_D3DXVECTOR3;
 	m_PlacementRot = NULL_D3DXVECTOR3;
 	m_nPlacementModelIndex = 0;
@@ -152,6 +159,9 @@ void CProp::Unload(void)
 void CProp::Load(const char* cpFilePath)
 {
     // 指定されたファイルを開き、PROP_SCRIPT行を見つけたら本体の解析へ渡す。
+    // 保存先にも使うので、読み込んだファイルのパスを覚えておく
+    m_FilePath = cpFilePath;
+
     std::ifstream readfile(cpFilePath); // 入力ファイル
     if (!readfile.is_open()) return; // ファイルを開けなければ読み込みを中止
 
@@ -478,8 +488,11 @@ bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot)
 //==================================================================================
 void CProp::WriteSetData(void)
 {
-    // 書き出し先のファイルを開く(開けなければ何もしない)
-    std::ofstream writefile("data\\TEXT\\MapProp.txt");
+    // 配置ファイルを読み込んでいなければ、書き出し先が分からないので何もしない
+    if (m_FilePath.empty()) return;
+
+    // 読み込んだ配置ファイルへ書き出す(開けなければ何もしない)
+    std::ofstream writefile(m_FilePath);
     if (!writefile.is_open()) return;
 
     //--- ヘッダーとモデル定義の書き出し ---//
@@ -750,12 +763,70 @@ void CProp::RestoreDeleteHighlights(void)
 //==================================================================================
 bool CProp::IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, float halfDepth) const
 {
-    const float areaHalfSize = 50.0f;
-    const float allowedX = areaHalfSize + fabsf(halfWidth);
-    const float allowedZ = areaHalfSize + fabsf(halfDepth);
+    const float allowedX = m_fAreaHalfSize + fabsf(halfWidth);
+    const float allowedZ = m_fAreaHalfSize + fabsf(halfDepth);
 
     return fabsf(modelPos.x - m_PlacementPos.x) <= allowedX &&
         fabsf(modelPos.z - m_PlacementPos.z) <= allowedZ;
+}
+
+//==================================================================================
+// 選択中のモデルを半透明にする
+//==================================================================================
+void CProp::ApplySelectedHighlights(void)
+{
+    // 選択中の箱オブジェクトを半透明にする
+    for (size_t i = 0; i < m_vSelectedCube.size(); ++i)
+    {
+        CCubeObject* pCube = m_vSelectedCube[i];
+
+        // 空の要素と、破棄待ちのオブジェクトは無視する
+        if (pCube == nullptr || pCube->IsDead()) continue;
+
+        // 透明度の反映
+        pCube->SetAlpha(SELECTED_ALPHA);
+    }
+
+    // 選択中の球オブジェクトを半透明にする
+    for (size_t i = 0; i < m_vSelectedBall.size(); ++i)
+    {
+        CBallObject* pBall = m_vSelectedBall[i];
+
+        // 空の要素と、破棄待ちのオブジェクトは無視する
+        if (pBall == nullptr || pBall->IsDead()) continue;
+
+        // 透明度の反映
+        pBall->SetAlpha(SELECTED_ALPHA);
+    }
+}
+
+//==================================================================================
+// 選択範囲の大きさを変えて、ポリゴンを作り直す
+//==================================================================================
+void CProp::ResizeSelectArea(float fHalfSize)
+{
+    // 最小と最大の間に収める
+    if (fHalfSize < AREA_HALF_SIZE_MIN) fHalfSize = AREA_HALF_SIZE_MIN;
+    if (fHalfSize > AREA_HALF_SIZE_MAX) fHalfSize = AREA_HALF_SIZE_MAX;
+
+    // 大きさが変わらないなら作り直さない
+    if (fHalfSize == m_fAreaHalfSize) return;
+
+    m_fAreaHalfSize = fHalfSize;
+
+    // 古いポリゴンを破棄して、新しい大きさで作り直す
+    ReleaseDeletePreview();
+    m_pDeletePreview = CObject3D_Hit::Create(
+        m_PlacementPos,
+        NULL_D3DXVECTOR3,
+        D3DXVECTOR3(m_fAreaHalfSize * 2.0f, 0.0f, m_fAreaHalfSize * 2.0f),
+        nullptr);
+
+    // 作れたときは、選択モードの水色にする
+    if (m_pDeletePreview != nullptr)
+    {
+        m_pDeletePreview->SetColor(D3DXCOLOR(0.0f, 0.8f, 1.0f, 0.35f));
+    }
 }
 
 //==================================================================================
@@ -940,7 +1011,7 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     }
     else
     {
-        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Enter追加、4で変形、3で終了（モデルは不透明）\n", selectedModelCount);
+        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Q/E範囲縮小・拡大、Enter追加・解除、4で変形、3で終了（選択中は半透明）\n", selectedModelCount);
     }
 
     const bool snapMove = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);
@@ -962,6 +1033,20 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
         // 選択範囲をワールド座標上で移動する。
         m_PlacementPos.x += 5.0f * moveX;
         m_PlacementPos.z += 5.0f * moveZ;
+
+        // Q/Eで選択範囲を縮小・拡大する (Shift中は1回押すごとに一定量)
+        const bool shrinkArea = snapMove ? pKey->GetTrigger(DIK_Q) : pKey->GetPress(DIK_Q);
+        const bool growArea = snapMove ? pKey->GetTrigger(DIK_E) : pKey->GetPress(DIK_E);
+        const int resizeDir = static_cast<int>(growArea) - static_cast<int>(shrinkArea);
+
+        // どちらかだけ押されているときに大きさを変える
+        if (resizeDir != 0)
+        {
+            const float resizeAmount = snapMove ? AREA_RESIZE_STEP : AREA_RESIZE_SPEED;
+
+            // 範囲の大きさを変えて、ポリゴンを作り直す
+            ResizeSelectArea(m_fAreaHalfSize + resizeAmount * resizeDir);
+        }
 
         // 選択ポリゴンを現在の選択位置に合わせる。
         if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
@@ -1052,6 +1137,9 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
             }
         }
 
+        // 選択中のモデルを半透明にする
+        ApplySelectedHighlights();
+
         return true;
     }
 
@@ -1124,6 +1212,9 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
         RestoreDeleteHighlights();
         return true;
     }
+
+    // 変形中も選択中のモデルを半透明にしておく
+    ApplySelectedHighlights();
 
     D3DXVECTOR3 groupCenter = NULL_D3DXVECTOR3;
     int modelCount = 0;
@@ -1324,10 +1415,13 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
             ReleasePlacementPreview();
             m_PlacementPos.y = 0.0f;
             m_PlacementRot = NULL_D3DXVECTOR3;
+
+            // 削除範囲は最初の大きさに戻してから作る
+            m_fAreaHalfSize = AREA_HALF_SIZE;
             m_pDeletePreview = CObject3D_Hit::Create(
                 m_PlacementPos,
                 NULL_D3DXVECTOR3,
-                D3DXVECTOR3(100.0f, 0.0f, 100.0f),
+                D3DXVECTOR3(m_fAreaHalfSize * 2.0f, 0.0f, m_fAreaHalfSize * 2.0f),
                 nullptr);
 
             // 削除範囲を作れなかったときは、配置モードのまま使えるようにする
@@ -1368,10 +1462,12 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
             // Create the translucent 100 by 100 selection polygon.
             if (m_pDeletePreview == nullptr)
             {
+                // 選択範囲は最初の大きさに戻してから作る
+                m_fAreaHalfSize = AREA_HALF_SIZE;
                 m_pDeletePreview = CObject3D_Hit::Create(
                     m_PlacementPos,
                     NULL_D3DXVECTOR3,
-                    D3DXVECTOR3(100.0f, 0.0f, 100.0f),
+                    D3DXVECTOR3(m_fAreaHalfSize * 2.0f, 0.0f, m_fAreaHalfSize * 2.0f),
                     nullptr);
             }
 

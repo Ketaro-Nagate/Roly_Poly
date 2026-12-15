@@ -80,6 +80,8 @@ private:
 	void RestoreDeleteHighlights(void);			// 半透明にしたモデルを元に戻す
 	bool UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey); // 削除範囲モードを更新する
 	bool UpdateSelectMode(CInputKeyboard* pKey); // 選択範囲とグループ変形を更新する
+	void ApplySelectedHighlights(void);			// 選択中のモデルを半透明にする
+	void ResizeSelectArea(float fHalfSize);		// 選択範囲の大きさを変えて、ポリゴンを作り直す
 	bool IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, float halfDepth) const;	// 削除範囲に入っているか
 	bool CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot);	// モデル番号を指定して生成
 
@@ -97,6 +99,7 @@ private:
 	bool m_bDebugSelect; // 選択範囲モード
 	bool m_bGroupSelectionActive; // グループ変形モード
 	CObject3D_Hit* m_pDeletePreview; // 削除と選択で共有する範囲ポリゴン
+	float m_fAreaHalfSize; // 削除と選択の範囲の半分の大きさ
 	std::vector<CCubeObject*> m_vSelectedCube; // 選択中の立方体モデル
 	std::vector<CBallObject*> m_vSelectedBall; // 選択中の球モデル
 	bool m_bDebugPlacement;					// 配置モード中か
@@ -104,6 +107,7 @@ private:
 	D3DXVECTOR3 m_PlacementPos;				// プレビュー位置
 	D3DXVECTOR3 m_PlacementRot;				// プレビュー回転角
 	int m_nPlacementModelIndex;				// 選択中の登録モデル番号
+	std::string m_FilePath;					// 読み込んだ配置ファイルのパス (保存先にも使う)
 };
 
 #endif // !_PROP_H_
