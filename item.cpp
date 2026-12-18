@@ -24,6 +24,8 @@
 //	マクロ定義
 //**********************************************************************************
 #define SIZE (40.0f)			// 判定上サイズ
+#define ROT_SPEED (0.03f)		// くるくる回る速さ(1フレームあたりのY軸回転量)
+#define TILT_X (D3DX_PI * -0.5f)	// 横から見やすいようにX軸で起こす角度(90度)
 
 //==================================================================================
 // コンストラクタ
@@ -89,6 +91,10 @@ HRESULT CItem::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, const char* pFileName)
 	// 位置角度の保存
 	m_pos = pos;
 	m_rot = rot;
+
+	// 寝ているモデルをX軸で起こして、横から見やすくする
+	m_rot.x += TILT_X;
+	SetRot(m_rot);
 
 	return S_OK;
 }
@@ -167,6 +173,10 @@ void CItem::Update(void)
 		m_fMoveLoop += 0.05f;
 		m_fMoveLoop = RotCorrection(m_fMoveLoop);
 		m_pos.y += cosf(m_fMoveLoop) * 0.5f;
+
+		// くるくる回す(Y軸回転)
+		m_rot.y += ROT_SPEED;
+		m_rot.y = RotCorrection(m_rot.y);
 
 		// CobjectXとの同機
 		SetPos(m_pos);

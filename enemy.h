@@ -41,6 +41,8 @@ public:
 	float GetRadius(void) { return m_fRadius; }					// 当たり判定の半径を取得
 	void SetRadius(float fRadius) { m_fRadius = fRadius; }	// 当たり判定の半径を設定
 	virtual D3DXVECTOR3* GetHitPosition(void) { return &m_pos; }	// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (敵ごとに変えられる)
+	virtual void UninitAll(void) { Uninit(); }					// 見た目の部品(モデルなど)ごと終了する (設置モードで消すとき用)
+	virtual void SetAlpha(float fAlpha) { (void)fAlpha; }		// 見た目の透明度を変える (設置モードの削除範囲の表示用)
 
 protected:
 	bool CollisionEnemy(void);		// 敵同士の当たり判定 (重なったら押し出す)

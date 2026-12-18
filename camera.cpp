@@ -44,6 +44,54 @@
 #define DRIFT_CAM_ROT		(0.15f)			// ドリフト中、プレイヤーの進みたい向きよりさらにドリフト方向へ向ける角度
 #define DRIFT_CAM_FOLLOW	(0.05f)			// ドリフトの角度へ近づく速さ (小さいほどゆっくり)
 
+#define LOOK_MAX_ROTY		(0.6f)			// ←→で左右に見回せる最大の角度
+#define LOOK_MAX_ROTX		(0.25f)			// ↑↓で上下に見回せる最大の角度
+#define LOOK_ACCEL			(0.004f)		// 見回す速さが1フレームに増える・減る量 (小さいほど重い動き)
+#define LOOK_MAX_SPEED		(0.05f)			// 見回す速さの上限 (1フレームに動く最大の角度)
+
+//==================================================================================
+// 慣性つきで目標の角度へ近づける (等加速度で動き出し、止まる位置に合わせて等加速度で減速する)
+//==================================================================================
+static void MoveWithInertia(float* pRot, float* pSpeed, float fDest, float fAccel, float fMaxSpeed)
+{
+	float fDiff = fDest - *pRot;		// 目標までの残り
+
+	// 今の位置から、目標でちょうど止まれる速さ (v = √(2・a・距離)) を求める
+	float fStopSpeed = sqrtf(2.0f * fAccel * fabsf(fDiff));
+
+	// 上限の速さを超えないようにする
+	if (fStopSpeed > fMaxSpeed)
+	{
+		fStopSpeed = fMaxSpeed;
+	}
+
+	// 目標の向きへ進む速さにする (左・下側ならマイナス)
+	float fSpeedDest = (fDiff < 0.0f) ? -fStopSpeed : fStopSpeed;
+
+	// 速さは1フレームにfAccelまでしか変えない (これで動きが二次関数的になる)
+	float fSpeedDiff = fSpeedDest - *pSpeed;
+
+	// 増やしすぎ・減らしすぎないよう、変化量をfAccelまでに抑える
+	if (fSpeedDiff > fAccel)
+	{
+		fSpeedDiff = fAccel;
+	}
+	else if (fSpeedDiff < -fAccel)
+	{
+		fSpeedDiff = -fAccel;
+	}
+
+	*pSpeed += fSpeedDiff;
+	*pRot += *pSpeed;
+
+	// 目標を通り過ぎたら、目標でぴったり止める
+	if ((fDest - *pRot) * fDiff <= 0.0f)
+	{
+		*pRot = fDest;
+		*pSpeed = 0.0f;
+	}
+}
+
 //==================================================================================
 // コンストラクタ
 //==================================================================================
@@ -62,6 +110,7 @@ CCamera::CCamera()
 	m_fPTRot = 0.0f;
 	m_fOffset = CAM_OFSET;
 	m_fDriftRot = 0.0f;
+	ResetLook();
 
 	m_bControl = false;
 }
@@ -101,6 +150,7 @@ void CCamera::Init(void)
 	m_vecU = D3DXVECTOR3(0.0f, 1.0f, 0.0f);		//上方向ベクトル
 	m_fOffset = CAM_OFSET;
 	m_fDriftRot = 0.0f;
+	ResetLook();
 }
 
 //==================================================================================
@@ -141,6 +191,9 @@ void CCamera::Update(void)
 			//====== プレイヤー状態 =====//
 			if (pPlayer->GetState() != CPlayer::STATE_DEATH)		// 生存中処理
 			{
+				// 方向キーで見回す
+				LookAround(pKey);
+
 				PlayerAlive(pPlayer);
 			}
 			else if(pPlayer->GetState() == CPlayer::STATE_DEATH)	// 死亡時処理
@@ -236,6 +289,7 @@ void CCamera::ResetCamera(void)
 	m_bControl = false;
 	m_PRDistance = PR_DISTANCE;
 	m_fDriftRot = 0.0f;
+	ResetLook();
 }
 
 //==================================================================================
@@ -274,26 +328,76 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 	m_fDriftRot += (fDriftRotDest - m_fDriftRot) * DRIFT_CAM_FOLLOW;
 
 	// 実際に見る向き (プレイヤーの後ろに回る判定には使わないよう、m_rotとは分ける)
-	float fViewRot = m_rot.y + m_fDriftRot;
+	// 方向キーで見回している分もここで足す (プレイヤーの向きやドリフトの加速には影響させない)
+	float fViewRot = m_rot.y + m_fDriftRot + m_lookRot.y;
 
 	//--- 注視点をプレイヤーの少し前に設定する ---//
 	m_posRDest.x = pPPos.x + sinf(fViewRot) * PLAYER_POSR_DISTANCE;
 	m_posRDest.z = pPPos.z + cosf(fViewRot) * PLAYER_POSR_DISTANCE;
 
+	// 上を見ている分だけ注視点を上げる (下を見ているなら下げる)
+	float fPosRDestY = m_posRDest.y + sinf(m_lookRot.x) * PLAYER_POSR_DISTANCE;
+
 	// 注視点の慣性処理
 	m_posR.x += (m_posRDest.x - m_posR.x) * 0.9f;
-	m_posR.y += (m_posRDest.y - m_posR.y) * 0.9f;
+	m_posR.y += (fPosRDestY - m_posR.y) * 0.9f;
 	m_posR.z += (m_posRDest.z - m_posR.z) * 0.9f;
 
 	//--- 視点をプレイヤーの後ろ・上に設定する ---//
+	// 上を見ているときは視点を下げ、下を見ているときは視点を上げる
 	m_posVDest.x = pPPos.x - sinf(fViewRot) * m_PRDistance;
 	m_posVDest.z = pPPos.z - cosf(fViewRot) * m_PRDistance;
-	m_posVDest.y = pPPos.y + sinf(m_rot.x) * m_PRDistance;
+	m_posVDest.y = pPPos.y + sinf(m_rot.x - m_lookRot.x) * m_PRDistance;
 
 	// 視点慣性
 	m_posV.x += (m_posVDest.x - m_posV.x) * 0.9f;
 	m_posV.y += (m_posVDest.y - m_posV.y) * 0.9f;
 	m_posV.z += (m_posVDest.z - m_posV.z) * 0.9f;
+}
+
+//==================================================================================
+// 方向キーで見回す (←→で左右、↑↓で上下。離すと正面へ戻る)
+//==================================================================================
+void CCamera::LookAround(CInputKeyboard* pKey)
+{
+	D3DXVECTOR2 lookDest = D3DXVECTOR2(0.0f, 0.0f);		// 何も押していなければ正面へ戻る
+
+	// ←で左を見る (両方押したら打ち消し合って正面)
+	if (pKey->GetPress(DIK_LEFT))
+	{
+		lookDest.y -= LOOK_MAX_ROTY;
+	}
+
+	// →で右を見る
+	if (pKey->GetPress(DIK_RIGHT))
+	{
+		lookDest.y += LOOK_MAX_ROTY;
+	}
+
+	// ↑で上を見る
+	if (pKey->GetPress(DIK_UP))
+	{
+		lookDest.x += LOOK_MAX_ROTX;
+	}
+
+	// ↓で下を見る
+	if (pKey->GetPress(DIK_DOWN))
+	{
+		lookDest.x -= LOOK_MAX_ROTX;
+	}
+
+	// 慣性をつけて目標の角度へ動かす (動き出しと止まり際がなめらかになる)
+	MoveWithInertia(&m_lookRot.x, &m_lookSpeed.x, lookDest.x, LOOK_ACCEL, LOOK_MAX_SPEED);
+	MoveWithInertia(&m_lookRot.y, &m_lookSpeed.y, lookDest.y, LOOK_ACCEL, LOOK_MAX_SPEED);
+}
+
+//==================================================================================
+// 見回したずれと勢いを解除
+//==================================================================================
+void CCamera::ResetLook(void)
+{
+	m_lookRot = D3DXVECTOR2(0.0f, 0.0f);
+	m_lookSpeed = D3DXVECTOR2(0.0f, 0.0f);
 }
 
 //==================================================================================

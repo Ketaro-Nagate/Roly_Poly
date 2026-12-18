@@ -305,6 +305,12 @@ void CRenderer::Draw(void)
 		// ポリゴン描画
 		CObject::DrawAll();
 
+		// ポーズ中ならポーズメニューを描画(フェードより下に重ねる)
+		if (pManager->GetPause() == true && pManager->GetPauseMenu() != nullptr)
+		{
+			pManager->GetPauseMenu()->Draw();
+		}
+
 		// フェード描画(ゲーム画面の上に重ねる)
 		if (pManager->GetFade() != nullptr)
 		{

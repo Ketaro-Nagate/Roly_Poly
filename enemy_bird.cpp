@@ -18,10 +18,8 @@
 //**********************************************************************************
 // マクロ定義
 //**********************************************************************************
-#define BIRD_HEIGHT			(300.0f)			// 鳥が旋回する高さ
 #define MAX_FIELD_RANGE		(750.0f)			// 移動範囲
-#define UTURN_FRAME			(120)				// 移動中Uターンするまでの長さ
-#define POLYGON_SIZE		(200.0f)			// 警告ポリゴンのサイズ
+#define UTURN_FRAME			(120)				// 移動中Uターンするまでの長さ (INTERVALの指定がないとき)
 #define BIRD_TURN_SPEED		(0.05f)				// 曲がるときの1フレームの回転量
 #define ROTATION_RADIUS		(200.0f)			// 回るときの半径
 #define ROTATION_SPREAD_FRAME	(60)			// 回り始めに半径が広がりきるまでの時間 (フレーム)
@@ -102,6 +100,12 @@ HRESULT CEnemyBird::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 move, int
 		m_sType = static_cast<SERCH_TYPE>(nType);
 	}
 
+	// 曲がるまでの時間を保存 (Uターン・四角で使う。0以下なら指定なしとして最初の値のまま)
+	if (nInterval > 0)
+	{
+		m_nTurnInterval = nInterval;
+	}
+
 	// 警告表示ポリゴンを生成
 	m_pWarning = CObject3D::Create(*pPos, D3DXVECTOR3(m_fSize, 0.0f, m_fSize), pTexture->GetAddress(CTexture::TEX_WARNING), 1.0f);
 
@@ -115,7 +119,7 @@ HRESULT CEnemyBird::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 move, int
 	SetRadius(BIRD_BODY_RADIUS);
 
 	// モデルを大きくする
-	m_pBird->SetScale(D3DXVECTOR3(3.0f, 3.0f, 3.0f));
+	m_pBird->SetScale(D3DXVECTOR3(BIRD_MODEL_SCALE, BIRD_MODEL_SCALE, BIRD_MODEL_SCALE));
 	m_pBird->SwitchScaling(true);
 
 	return S_FALSE;
@@ -130,6 +134,53 @@ void CEnemyBird::Uninit(void)
 
 	// オブジェクトの終了処理
 	CEnemy::Release();
+}
+
+//==================================================================================
+// モデルと警告ポリゴンごと終了する (設置モードで消すとき用)
+// (ゲーム終了時は全オブジェクトがまとめて終了するので、通常のUninitでは部品に触らない)
+//==================================================================================
+void CEnemyBird::UninitAll(void)
+{
+	// 鳥のモデルがまだ生きていれば終了する
+	if (m_pBird != nullptr && !m_pBird->IsDead())
+	{
+		m_pBird->Uninit();
+	}
+	m_pBird = nullptr;
+
+	// 警告ポリゴンがまだ生きていれば終了する
+	if (m_pWarning != nullptr && !m_pWarning->IsDead())
+	{
+		m_pWarning->Uninit();
+	}
+	m_pWarning = nullptr;
+
+	// プレイヤーを掴んで飛んでいる途中なら、プレイヤーが消えた自分を追いかけないよう登録を外す
+	// (掴んだときに自分をプレイヤーキラーに登録しているので)
+	if (m_state == STATE_LEAVE)
+	{
+		CPlayer* pPlayer = GetPlayer();
+		if (pPlayer != nullptr)
+		{
+			pPlayer->ResistKiller(nullptr);
+		}
+	}
+
+	// 自分も終了する
+	Uninit();
+}
+
+//==================================================================================
+// モデルの透明度を変える
+//==================================================================================
+void CEnemyBird::SetAlpha(float fAlpha)
+{
+	// モデルがあるときだけ変える
+	if (m_pBird != nullptr && !m_pBird->IsDead())
+	{
+		m_pBird->SetAlpha(fAlpha);
+	}
 }
 
 //==================================================================================

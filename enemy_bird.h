@@ -17,6 +17,13 @@
 #include "object3D.h"
 
 //**********************************************************************************
+// マクロ定義 (設置モードのプレビューでも同じ見た目にするため、ヘッダーに置く)
+//**********************************************************************************
+#define BIRD_HEIGHT			(300.0f)			// 鳥が旋回する高さ
+#define POLYGON_SIZE		(200.0f)			// 警告ポリゴンのサイズ
+#define BIRD_MODEL_SCALE	(3.0f)				// 鳥のモデルの拡大率
+
+//**********************************************************************************
 // 前方宣言
 //**********************************************************************************
 class CPlayer;
@@ -60,6 +67,8 @@ public:
 	bool Collision(D3DXVECTOR3* Ppos, float fPRadius, D3DXVECTOR3* EPos);
 	void PredationPlayer(CPlayer* pPlayer);
 	D3DXVECTOR3* GetHitPosition(void) override;	// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (モデルの位置)
+	void UninitAll(void) override;				// モデルと警告ポリゴンごと終了する (設置モードで消すとき用)
+	void SetAlpha(float fAlpha) override;		// モデルの透明度を変える
 
 private:
 	void StartTurn(float fAngle);	// 指定した角度だけ曲がり始める

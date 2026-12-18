@@ -45,9 +45,11 @@ CManager::CManager()
 	m_pTexture = nullptr;
 	m_pSound = nullptr;
 	m_pFade = nullptr;
+	m_pPause = nullptr;
 
 	m_nScore = 0;
 	m_nTimeLimit = 0;
+	m_bRankingDemo = false;
 }
 
 //==================================================================================
@@ -152,6 +154,22 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		m_pCamera->Init();
 	}
 
+	//--- ポーズメニューの生成 ---//
+	// まだポーズメニューが無ければ生成する(テクスチャ管理の後に作る)
+	if (m_pPause == nullptr)
+	{
+		// ポーズメニューを生成
+		m_pPause = new CPause;
+
+		// メニューが無くてもゲームは遊べるので、初期化に失敗したらメニューだけ破棄して続ける
+		if (FAILED(m_pPause->Init()))
+		{
+			m_pPause->Uninit();
+			delete m_pPause;
+			m_pPause = nullptr;
+		}
+	}
+
 	//--- フェードの生成 ---//
 	// まだフェードが無ければ生成する
 	if (m_pFade == nullptr)
@@ -205,6 +223,17 @@ void CManager::Uninit(void)
 		// サウンドのインスタンスを破棄
 		delete m_pSound;
 		m_pSound = nullptr;
+	}
+
+	// ポーズメニューの頂点バッファとフォントは描画デバイスが有効な間に解放する
+	if (m_pPause != nullptr)
+	{
+		// ポーズメニューの終了
+		m_pPause->Uninit();
+
+		// ポーズメニューのインスタンスを破棄
+		delete m_pPause;
+		m_pPause = nullptr;
 	}
 
 	// フェードの頂点バッファは描画デバイスが有効な間に解放する
@@ -291,16 +320,54 @@ void CManager::Update(void)
 	//--- デバイス類更新 ---//
 	m_pInputKeyboard->Update();
 	m_pInputMouse->Update();
-	m_pCamera->Update();
 
-	// ポーズ中でなければ描画オブジェクトを更新する
-	if (m_bPause == false)
+	// フェード中か(フェード中はポーズの開閉・メニュー操作を受け付けない)
+	bool bFading = (m_pFade != nullptr && m_pFade->IsFading());
+
+	//--- ポーズの開閉・メニュー操作 ---//
+	// ゲーム中にPを押したらポーズを開閉する
+	if (!bFading && GetMode() == CScene::MODE_GAME && m_pInputKeyboard->GetTrigger(DIK_P))
 	{
-		m_pRenderer->Update();
+		SetPause(!m_bPause);
+	}
+	// ポーズ中ならメニューを操作する(開いたフレームは決定させない)
+	else if (!bFading && m_bPause == true && m_pPause != nullptr)
+	{
+		// 決定した項目に合わせて処理する
+		switch (m_pPause->Update())
+		{
+		case CPause::MENU_CONTINUE:
+			// ポーズを閉じてゲームに戻る
+			SetPause(false);
+			break;
+
+		case CPause::MENU_RETRY:
+			// ポーズのままフェードし、画面が隠れたらゲームを作り直す
+			SetMode(CScene::MODE_GAME);
+			break;
+
+		case CPause::MENU_QUIT:
+			// ポーズのままフェードし、画面が隠れたらタイトルへ
+			SetMode(CScene::MODE_TITLE);
+			break;
+
+		default:
+			break;
+		}
 	}
 
-	if (m_pScene != nullptr)	// シーンが空なら更新しない
-		m_pScene->Update();
+	// ポーズ中でなければ、カメラ・描画オブジェクト・シーンを更新する
+	if (m_bPause == false)
+	{
+		m_pCamera->Update();
+		m_pRenderer->Update();
+
+		// シーンが空なら更新しない
+		if (m_pScene != nullptr)
+		{
+			m_pScene->Update();
+		}
+	}
 
 	// フェードがあれば進める(画面が覆われた時点でここからシーンが切り替わる)
 	if (m_pFade != nullptr)
@@ -312,26 +379,6 @@ void CManager::Update(void)
 	if (m_pInputKeyboard->GetTrigger(DIK_F1))
 	{
 		m_pDebugProc->SwitchDebugProc();
-	}
-
-	// ポーズ切り替え
-	if (m_pInputKeyboard->GetTrigger(DIK_P))
-	{
-		m_bPause ^= true;
-
-		// サウンドがあれば、ポーズに合わせて音を一時停止・再開する
-		if (m_pSound != nullptr)
-		{
-			// ポーズ中なら止め、解除なら続きから鳴らす
-			if (m_bPause == true)
-			{
-				m_pSound->Pause();
-			}
-			else
-			{
-				m_pSound->Resume();
-			}
-		}
 	}
 
 	// サウンドがあれば、BGMのフェードを進める
@@ -417,7 +464,18 @@ void CManager::SetMode(CScene::MODE mode, CFade::TYPE fadeType, int nFadeFrame)
 //==================================================================================
 void CManager::ChangeMode(CScene::MODE mode)
 {
-	// サウンド停止
+	// ポーズ中に遷移した場合(RETRY・QUIT)は、前のシーンの音を止めてポーズを解除する
+	if (m_bPause == true)
+	{
+		// サウンドがあれば、一時停止中の音を捨ててから一時停止状態を戻す
+		if (m_pSound != nullptr)
+		{
+			m_pSound->Stop();
+			m_pSound->Resume();
+		}
+
+		m_bPause = false;
+	}
 
 	// 現在のモードの破棄
 	if (m_pScene != nullptr)
@@ -435,6 +493,40 @@ void CManager::ChangeMode(CScene::MODE mode)
 	// 新しいモードの生成
 	m_pScene = CScene::Create(mode);
 
+}
+
+//==================================================================================
+// ポーズの開閉
+//==================================================================================
+void CManager::SetPause(bool bPause)
+{
+	// 状態が変わらないなら何もしない
+	if (m_bPause == bPause)
+	{
+		return;
+	}
+
+	m_bPause = bPause;
+
+	// 開いた時は、メニューの選択をCONTINUEに戻す
+	if (m_bPause == true && m_pPause != nullptr)
+	{
+		m_pPause->Open();
+	}
+
+	// サウンドがあれば、ポーズに合わせて音を一時停止・再開する
+	if (m_pSound != nullptr)
+	{
+		// ポーズ中なら止め、解除なら続きから鳴らす
+		if (m_bPause == true)
+		{
+			m_pSound->Pause();
+		}
+		else
+		{
+			m_pSound->Resume();
+		}
+	}
 }
 
 //==================================================================================

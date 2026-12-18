@@ -16,6 +16,7 @@
 #include <string>
 #include <fstream>
 #include <sstream>
+#include <iomanip>
 #include "util.h"
 #include "enemy_bird.h"
 
@@ -29,6 +30,7 @@ CEnemyManager::CEnemyManager()
 	m_nCountDead = 0;
 	m_nFrequency = 0;
 	m_nCountCreate = 0;
+	m_bEdited = false;
 }
 
 //========================================================================
@@ -67,7 +69,11 @@ void CEnemyManager::Init(int nFrequency, int nMaxEnemy)
 // 終了
 //========================================================================
 void CEnemyManager::Uninit(void)
-{ // vectorを全消去
+{
+	// 設置モードで追加した配置を保存する
+	SaveFile();
+
+	// vectorを全消去
 	m_vpEnemy.clear();
 
 	// カウンターを０にする
@@ -90,13 +96,15 @@ void CEnemyManager::Update(void)
 	{// 生成
 		for (auto it = m_vEnemyInfo.begin(); it != m_vEnemyInfo.end(); ++it)
 		{
-			m_vpEnemy.push_back(CEnemyBird::Create(
+			// 出した敵を配置情報にも覚えておく (設置モードで消すときに使う)
+			it->pEnemy = CEnemyBird::Create(
 				it->pos,
 				it->rot,
 				it->move,
 				it->nType,
 				it->nInterval,
-				m_sFileName.c_str()));
+				GetModelFile());
+			m_vpEnemy.push_back(it->pEnemy);
 		}
 	}
 }
@@ -106,6 +114,15 @@ void CEnemyManager::Update(void)
 //==================================================================================
 void CEnemyManager::Remove(CEnemy* DeadEnemy)
 {
+	// 配置情報が覚えている敵なら、覚えるのをやめる
+	for (size_t i = 0; i < m_vEnemyInfo.size(); i++)
+	{
+		if (m_vEnemyInfo[i].pEnemy == DeadEnemy)
+		{
+			m_vEnemyInfo[i].pEnemy = nullptr;
+		}
+	}
+
 	// vectorから自身を検索
 	auto iter = std::find(m_vpEnemy.begin(), m_vpEnemy.end(), DeadEnemy);
 
@@ -117,6 +134,123 @@ void CEnemyManager::Remove(CEnemy* DeadEnemy)
 		m_vpEnemy.erase(iter);			// イテレータから自身を消去
 		return;
 	}
+}
+
+//==================================================================================
+// 配置情報を追加する (設置モードから呼ぶ)
+//==================================================================================
+void CEnemyManager::AddEnemy(ENEMY_INFO info)
+{
+	// 何体目に追加されたかを登録番号にする (読み込み順の続き)
+	info.nIdx = static_cast<int>(m_vEnemyInfo.size());
+	info.pEnemy = nullptr;
+
+	// もう敵を出し終わっているなら、この敵だけすぐ出す
+	// (まだなら、出すタイミングで一覧からまとめて出る)
+	if (m_nCountCreate >= m_nFrequency)
+	{
+		info.pEnemy = CEnemyBird::Create(
+			info.pos,
+			info.rot,
+			info.move,
+			info.nType,
+			info.nInterval,
+			GetModelFile());
+		m_vpEnemy.push_back(info.pEnemy);
+	}
+
+	m_vEnemyInfo.push_back(info);
+
+	// 終了時に保存する
+	m_bEdited = true;
+}
+
+//==================================================================================
+// 配置情報を外し、出ている敵も消す (設置モードの削除用)
+//==================================================================================
+void CEnemyManager::RemoveInfo(int nIdx)
+{
+	// 範囲外の番号なら何もしない
+	if (nIdx < 0 || nIdx >= static_cast<int>(m_vEnemyInfo.size()))
+	{
+		return;
+	}
+
+	CEnemy* pEnemy = m_vEnemyInfo[nIdx].pEnemy;
+
+	// この配置から出ている敵がいれば、一覧から外してモデルごと消す
+	if (pEnemy != nullptr)
+	{
+		auto iter = std::find(m_vpEnemy.begin(), m_vpEnemy.end(), pEnemy);
+		if (iter != m_vpEnemy.end())
+		{
+			m_vpEnemy.erase(iter);
+		}
+
+		// まだ消えていなければ終了する
+		if (!pEnemy->IsDead())
+		{
+			pEnemy->UninitAll();
+		}
+	}
+
+	// 配置情報から外す (保存もされなくなる)
+	m_vEnemyInfo.erase(m_vEnemyInfo.begin() + nIdx);
+
+	// 登録番号を読み込み順に振り直す
+	for (size_t i = 0; i < m_vEnemyInfo.size(); i++)
+	{
+		m_vEnemyInfo[i].nIdx = static_cast<int>(i);
+	}
+
+	// 終了時に保存する
+	m_bEdited = true;
+}
+
+//==================================================================================
+// 敵の設置情報テキスト書き出し (設置モードで追加したときだけ)
+//==================================================================================
+void CEnemyManager::SaveFile(void)
+{
+	// 配置を変えていなければ、元のファイルをそのまま残す
+	if (m_bEdited == false)
+	{
+		return;
+	}
+
+	// 配置ファイルへ書き出す (開けなければ何もしない)
+	std::ofstream writefile(ENEMY_MANAGER_FILE);
+	if (!writefile.is_open())
+	{
+		return;
+	}
+
+	writefile << std::fixed << std::setprecision(3);
+
+	//--- ヘッダーとモデルファイル ---//
+	writefile << "//===================================================================================\n"
+			  << "// EnemyManager\n"
+			  << "// TYPE : 0 = UTURN / 1 = ROTATION / 2 = BOX\n"
+			  << "// INTERVAL : frames until turning (UTURN / BOX)\n"
+			  << "//===================================================================================\n\n"
+			  << "FILENAME = " << GetModelFile() << "\n\n";
+
+	//--- 配置情報 ---//
+	for (size_t i = 0; i < m_vEnemyInfo.size(); i++)
+	{
+		const ENEMY_INFO& info = m_vEnemyInfo[i];
+
+		writefile << "SET_ENEMY\n"
+				  << "POS = " << info.pos.x << " " << info.pos.y << " " << info.pos.z << "\n"
+				  << "ROT = " << info.rot.x << " " << info.rot.y << " " << info.rot.z << "\n"
+				  << "MOVE = " << info.move.x << " " << info.move.y << "\n"
+				  << "TYPE = " << info.nType << "\n"
+				  << "INTERVAL = " << info.nInterval << "\n"
+				  << "END_ENEMYSET\n\n";
+	}
+
+	// 保存したので、次に呼ばれても書き直さない
+	m_bEdited = false;
 }
 
 //==================================================================================
@@ -141,7 +275,7 @@ void CEnemyManager::LoadFile(void)
 	char acFileName[128] = "data\\MODEL\\Bird.x";
 
 	//====== ファイルデータを読み込み ======//
-	std::ifstream readfile("data\\TEXT\\EnemyManager.txt");
+	std::ifstream readfile(ENEMY_MANAGER_FILE);
 
 	if (readfile.is_open() == false)
 	{
@@ -176,6 +310,7 @@ void CEnemyManager::LoadFile(void)
 				EnemyInfo.move = D3DXVECTOR2(0.0f, 0.0f);
 				EnemyInfo.nType = 0;
 				EnemyInfo.nInterval = 0;
+				EnemyInfo.pEnemy = nullptr;
 				continue;
 			}
 

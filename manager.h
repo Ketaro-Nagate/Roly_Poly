@@ -16,6 +16,7 @@
 #include "scene.h"
 #include "input.h"
 #include "fade.h"
+#include "pause.h"
 
 // シーン代替読み込み
 #include "light.h"
@@ -60,7 +61,8 @@ public:
 	CTexture* GetTexture(void) { return m_pTexture; }
 	CSound* GetSound(void) { return m_pSound; }
 	bool GetPause(void) { return m_bPause; }
-	void SetPause(bool bPause) { m_bPause = bPause; }
+	void SetPause(bool bPause);			// ポーズの開閉(音の一時停止・再開も行う)
+	CPause* GetPauseMenu(void) { return m_pPause; }
 
 	// フェード付きでシーンを切り替える(フェード中に呼ばれても無視)
 	void SetMode(CScene::MODE mode, CFade::TYPE fadeType = CFade::TYPE_BLACK, int nFadeFrame = FADE_DEFAULT_FRAME);
@@ -75,6 +77,10 @@ public:
 	void SetTimeLimit(int nLimit) { m_nTimeLimit = nLimit; }
 	int GetTimeLimit(void) { return m_nTimeLimit; }
 
+	// タイトルで放置されて見せるランキングか(スコアを登録せず、時間でタイトルへ戻る)
+	void SetRankingDemo(bool bDemo) { m_bRankingDemo = bDemo; }
+	bool IsRankingDemo(void) { return m_bRankingDemo; }
+
 private:
 	CRenderer* m_pRenderer;				// レンダラーインスタンスへのポインタ
 	CInputKeyboard* m_pInputKeyboard;	// キーボードインスタンスへのポインタ
@@ -87,11 +93,13 @@ private:
 	CFade* m_pFade;						// シーン遷移フェード
 	CScene* m_pScene;					// 現在のシーン
 
+	CPause* m_pPause;					// ポーズメニュー
 	bool m_bPause;						// ポーズ中か
 	bool m_bInGame;						// リスタート
 
 	int m_nScore;						// ゲームからランキングへの受け渡し用
 	int m_nTimeLimit;					// 死んだときの保存用
+	bool m_bRankingDemo;				// タイトルで放置されて見せるランキングか
 };
 
 #endif // !_MANAGER_H_

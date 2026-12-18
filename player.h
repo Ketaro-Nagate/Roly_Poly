@@ -104,6 +104,7 @@ private:
 	int m_nDriftCount;					// ドリフトを続けているフレーム数
 	int m_nDriftDir;					// ドリフト方向 (左-1 / 右1 / ドリフトしていない0)
 	int m_nExitCount;					// ドリフト後の立ち上がりの残りフレーム数
+	float m_fSteerRot;					// A/Dで進む向きをずらしている角度 (左- / 右+、向きそのものは変えない)
 	bool m_bLanding;					// 地面に立っているか (このフレームの判定に使う)
 	bool m_bLandingNext;				// 床や足場から届いた着地の知らせ (次の更新でm_bLandingへ移す)
 	D3DXVECTOR3 m_moveLaunch;			// 花弁などに飛ばされた横の勢い (転がる移動とは別に足す)

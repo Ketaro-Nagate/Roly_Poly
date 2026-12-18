@@ -46,6 +46,8 @@ public:
 	D3DXVECTOR3 GetRot(void) { return m_rot; }
 	D3DXVECTOR3 GetPosV(void) { return m_posV; }
 	D3DXVECTOR3 GetPosR(void) { return m_posR; }
+	void SetPosV(const D3DXVECTOR3 posV) { m_posV = posV; m_posVDest = posV; }	// 視点を直接決める(プレイヤーのいないシーン用)
+	void SetPosR(const D3DXVECTOR3 posR) { m_posR = posR; m_posRDest = posR; }	// 注視点を直接決める(プレイヤーのいないシーン用)
 	D3DXVECTOR3 GetVecU(void) { return m_vecU; }
 	float GetTargetRot(void) { return m_fPTRot; }
 	void SwitchControl(bool bControl) { m_bControl = bControl; }
@@ -56,6 +58,8 @@ public:
 	void PropSetting(CProp* pProp);
 	float GetViewRot(void) { return m_rot.y + m_fDriftRot; }		// 実際に見ている向き (ドリフトのずれも含む)
 	void ResetDriftRot(void) { m_fDriftRot = 0.0f; }							// ドリフトのずれを解除
+	void LookAround(CInputKeyboard* pKey);			// 方向キーで見回す (離すと正面へ戻る)
+	void ResetLook(void);							// 見回したずれと勢いを解除
 
 private:
 	D3DXVECTOR3 m_posV;			// 視点
@@ -72,6 +76,8 @@ private:
 	D3DXVECTOR3 m_rotDest;		// 目的の角度
 	float m_fOffset;			// 対象と注視点の差
 	float m_fDriftRot;		// ドリフト中にドリフト方向へ向ける角度
+	D3DXVECTOR2 m_lookRot;		// 方向キーで見回している角度 (x:上下 / y:左右)
+	D3DXVECTOR2 m_lookSpeed;	// 見回す角度が1フレームに動く量 (慣性に使う)
 
 	bool m_bControl;			// カメラの操作モードに切り替え
 };

@@ -43,8 +43,11 @@
 #define LAUNCH_AIR_DECAY	(0.96f)		// 飛ばされた横の勢いが、空中で1フレームごとに残る割合
 #define LAUNCH_LAND_DECAY	(0.6f)		// 飛ばされた横の勢いが、着地中に1フレームごとに残る割合
 
-#define TURN_SPEED			(0.05f)		// 通常の旋回速度
-#define DRIFT_TURN_SPEED	(0.02f)		// ドリフト中の旋回速度 (自動でドリフト方向に曲がる)
+#define TURN_SPEED			(0.05f)		// 通常時、止まっているときにA/Dで向きを変える速さ
+#define TURN_SPEED_FAST		(0.015f)	// 通常時、全速で転がっているときにA/Dで向きを変える速さ (速いほど曲がりにくい)
+#define STEER_ROT			(0.0f)		// 通常時、Wを押している間にA/Dで進む向きを左右にずらせる最大の角度 (0でずらさない)
+#define STEER_FOLLOW		(0.1f)		// 進む向きのずれが目標に近づく速さ (A/Dを離すとまっすぐに戻る)
+#define DRIFT_TURN_SPEED	(0.01f)		// ドリフト中の旋回速度 (自動でドリフト方向に曲がる)
 #define GRIP_FOLLOW			(0.3f)		// 通常時、進む向きが顔の向きに追いつく速さ
 #define DRIFT_TURN_TIGHT	(0.032f)	// ドリフト中に内側へ入力したときの旋回速度 (きつく曲がる)
 #define DRIFT_TURN_LOOSE	(0.008f)	// ドリフト中に外側へ入力したときの旋回速度 (ゆるく曲がる、0より大きく)
@@ -124,6 +127,7 @@ CPlayer::CPlayer()
 	m_nDriftCount = 0;
 	m_nDriftDir = 0;
 	m_nExitCount = 0;
+	m_fSteerRot = 0.0f;
 	m_bLanding = false;
 	m_bLandingNext = false;
 	m_moveLaunch = NULL_D3DXVECTOR3;
@@ -359,6 +363,7 @@ void CPlayer::Update(void)
 		m_nDriftCount = 0;
 		m_nDriftDir = 0;
 		m_nExitCount = 0;
+		m_fSteerRot = 0.0f;
 	}
 
 	//==========================//
@@ -427,7 +432,7 @@ void CPlayer::Update(void)
 		pDebugProc->PrintDebug("[プレイヤー] 位置 X:%.1f Y:%.1f Z:%.1f  移動量 X:%.1f Y:%.1f Z:%.1f\n", m_pos.x, m_pos.y, m_pos.z, m_move.x, m_move.y, m_move.z);
 		pDebugProc->PrintDebug("[プレイヤー] 回転量:%.3f  回転速度:%.2f (R+ / F-)  回転感性:%.3f (T+ / G-)\n", m_fValueRot, m_fRotationSpeed, m_fSensitivity);
 		pDebugProc->PrintDebug("[プレイヤー] 着地中:%d  ドリフト中:%d  時間:%d\n", m_bLanding, m_bDrift, m_nDriftCount);
-		pDebugProc->PrintDebug("[操作] WASD 移動 / SPACE ブレーキ / W + A・D + SPACE ドリフト (W + SPACE で継続、離すと加速)\n");
+		pDebugProc->PrintDebug("[操作] W 前進 / A・D 向きを変える (W中は進む向きも少しずれる) /←→↑↓ カメラ / SPACE ブレーキ / W + A・D + SPACE ドリフト (W + SPACE で継続、離すと加速)\n");
 	}
 
 	//========================
@@ -584,19 +589,64 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 		// ドリフト方向へ向きを変える (左は-、右は+、入り始めは弱く徐々に強く)
 		m_rotDest.y += fTurn * (float)m_nDriftDir * CalcDriftRate(m_nDriftCount);
 	}
-	else
+#endif // !CONTROL_1
+
+	//--- 進む向きのずれ ---//
+	// Wで進んでいる間は、向きを変えるのに加えて進む向きも少し左右にずらす
+	float fSteerDest = 0.0f;		// 何も押していなければまっすぐ
+
+	// ドリフトしていないときにWで進んでいる間だけ、A/Dの入力を受け付ける (ドリフト中のA/Dはドリフトの操作)
+	if (m_bDrift == false && pkey->GetPress(DIK_W))
 	{
+		// Aは左 (-)、Dは右 (+)。両方押したら打ち消し合ってまっすぐ
 		if (pkey->GetPress(DIK_A))
-		{// A
-			m_rotDest.y -= TURN_SPEED;
+		{
+			fSteerDest -= STEER_ROT;
 		}
 
+		// Dは右へずらす
 		if (pkey->GetPress(DIK_D))
-		{// D
-			m_rotDest.y += TURN_SPEED;
+		{
+			fSteerDest += STEER_ROT;
 		}
 	}
-#endif // !CONTROL_1
+
+	// ドリフトしていなければ、Wを押していてもいなくてもA/Dで向きそのものを変える (ドリフト中のA/Dはドリフトの操作)
+	if (m_bDrift == false)
+	{
+		// 今の転がる速さが全速の何割か (0.0:止まっている 〜 1.0:全速)
+		float fSpeedRate = 0.0f;
+
+		// 全速が0以下だと割り算できないので、そのときは止まっている扱いにする
+		if (m_fRotationSpeed > 0.0f)
+		{
+			fSpeedRate = fabsf(m_fValueRot) / m_fRotationSpeed;
+		}
+
+		// ドリフト後の加速で全速を超えても、全速と同じ曲がりにくさで止める
+		if (fSpeedRate > 1.0f)
+		{
+			fSpeedRate = 1.0f;
+		}
+
+		// 速いほど旋回をゆるくする (止まっているときTURN_SPEED → 全速でTURN_SPEED_FAST)
+		float fTurn = TURN_SPEED + (TURN_SPEED_FAST - TURN_SPEED) * fSpeedRate;
+
+		// Aで左へ向きを変える
+		if (pkey->GetPress(DIK_A))
+		{
+			m_rotDest.y -= fTurn;
+		}
+
+		// Dで右へ向きを変える
+		if (pkey->GetPress(DIK_D))
+		{
+			m_rotDest.y += fTurn;
+		}
+	}
+
+	// 急に曲がらないよう、少しずつ目標のずれへ近づける
+	m_fSteerRot += (fSteerDest - m_fSteerRot) * STEER_FOLLOW;
 
 	//--- ドリフト ---//
 	bool bDriftInput = false;
@@ -730,8 +780,8 @@ void CPlayer::Move(void)
 		m_nExitCount--;
 	}
 
-	// 進む向きを顔の向きに近づける
-	m_fRotMove = RotFollow(m_rot.y, m_fRotMove, fFollow);
+	// 進む向きを顔の向き (A/Dでずらした分を足す) に近づける
+	m_fRotMove = RotFollow(RotCorrection(m_rot.y + m_fSteerRot), m_fRotMove, fFollow);
 
 	// 進む向きに移動量を設定
 	m_move.x = fMove * -sinf(m_fRotMove);

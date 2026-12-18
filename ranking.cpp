@@ -25,6 +25,7 @@
 #define _ONLINE_RANKING	_						// ランキングのオンライン対応
 #define IPADDRESS			("127.0.0.1")		// ランキング接続先のIPアドレス
 #define PORTNUMBER			(22333)				// ポート番号
+#define RANKING_DEMO_TIME	(60 * 4)			// タイトルから放置で来た時、タイトルへ戻るまでのフレーム数(4秒)
 
 //==================================================================================
 // コンストラクタ
@@ -34,6 +35,8 @@ CRanking::CRanking() :CScene(MODE_RANKING)
 	m_pClient = nullptr;
 	m_pBg = nullptr;
 	m_pProp = nullptr;
+	m_bDemo = false;
+	m_nCntDemo = 0;
 }
 
 //==================================================================================
@@ -108,8 +111,12 @@ HRESULT CRanking::Init(CScene::MODE mode)
 	}
 
 
-	// テキストファイルからスコア読み込みと更新
-	WriteRankingData(CManager::GetManager()->GetScore());
+	// タイトルで放置されて来たかを受け取る
+	m_bDemo = CManager::GetManager()->IsRankingDemo();
+	m_nCntDemo = 0;
+
+	// テキストファイルからスコア読み込みと更新(放置で来た時はスコアを登録せず表示だけ)
+	WriteRankingData(CManager::GetManager()->GetScore(), !m_bDemo);
 
 	// 最新スコアは使用したら消しておく
 	CManager::GetManager()->SetScore(0);
@@ -139,6 +146,9 @@ void CRanking::Uninit(void)
 	m_vpRank.clear();
 	m_vpScore.clear();
 
+	// 放置で見せるランキングの合図を戻す(次にゲームから来た時は通常のランキングにする)
+	CManager::GetManager()->SetRankingDemo(false);
+
 	// オブジェクトを破棄
 	CObject::ReleaseAll();
 }
@@ -156,6 +166,18 @@ void CRanking::Update(void)
 		// タイトル画面へ切り替える
 		CManager::GetManager()->SetMode(CScene::MODE_TITLE);
 	}
+
+	// タイトルで放置されて来た時は、一定時間でタイトルへ戻る
+	if (m_bDemo == true)
+	{
+		m_nCntDemo++;
+
+		// 時間が来たらタイトル画面へ切り替える(フェード中は無視される)
+		if (m_nCntDemo >= RANKING_DEMO_TIME)
+		{
+			CManager::GetManager()->SetMode(CScene::MODE_TITLE);
+		}
+	}
 }
 
 //==================================================================================
@@ -169,7 +191,7 @@ void CRanking::Draw(void)
 //==================================================================================
 // ランキングデータの書き込み
 //==================================================================================
-void CRanking::WriteRankingData(int nRankingData)
+void CRanking::WriteRankingData(int nRankingData, bool bAddScore)
 {
 	std::vector<int>vFiledata;
 
@@ -188,8 +210,11 @@ void CRanking::WriteRankingData(int nRankingData)
 		}
 	}
 
-	// 最新の値もソートに組み込む
-	vFiledata.push_back(nRankingData);
+	// 最新の値もソートに組み込む(表示だけの時は組み込まない)
+	if (bAddScore == true)
+	{
+		vFiledata.push_back(nRankingData);
+	}
 
 	// 読み込みファイルを閉じる
 	readfile.close();

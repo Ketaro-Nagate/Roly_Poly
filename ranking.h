@@ -35,7 +35,7 @@ public:
 	void Uninit(void);
 	void Update(void);
 	void Draw(void);
-	void WriteRankingData(int nRankingData);
+	void WriteRankingData(int nRankingData, bool bAddScore = true);	// bAddScore=falseなら表示だけ
 
 private:
 	CTcpClient* m_pClient;				// ランキングサーバーのクライアント
@@ -43,6 +43,8 @@ private:
 	CProp* m_pProp;						// 背景になるオブジェクト配置
 	std::vector<CScore*>m_vpScore;		// 表示スコア
 	std::vector<CObject2D*>m_vpRank;	// スコア横順位表示
+	bool m_bDemo;						// タイトルで放置されて来たか
+	int m_nCntDemo;						// 放置で来た時、タイトルへ戻るまでのカウンター
 	
 };
 

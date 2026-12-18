@@ -1,75 +1,72 @@
 //===================================================================================
-//
-// エネミーマネージャー用テキスト
-// Author : Nagate
-//
+// EnemyManager
+// TYPE : 0 = UTURN / 1 = ROTATION / 2 = BOX
+// INTERVAL : frames until turning (UTURN / BOX)
 //===================================================================================
 
 FILENAME = data\\MODEL\\Bird.x
 
-//===================================================================================
-// 配置情報
-//===================================================================================
 SET_ENEMY
-POS =500.0 1.0 -2300.0
-ROT = 0.0 0.0 0.0
-MOVE = 5.0 0.0
+POS = 500.000 1.000 -2300.000
+ROT = 0.000 0.000 0.000
+MOVE = 5.000 0.000
 TYPE = 0
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 1000.0 1.0 -2300.0
-ROT = 0.0 0.0 0.0
-MOVE = 4.0 0.0
+POS = 1000.000 1.000 -2300.000
+ROT = 0.000 0.000 0.000
+MOVE = 4.000 0.000
 TYPE = 0
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 1500.0 1.0 -2300.0
-ROT = 0.0 0.0 0.0
-MOVE = 3.0 0.0
+POS = 1500.000 1.000 -2300.000
+ROT = 0.000 0.000 0.000
+MOVE = 3.000 0.000
 TYPE = 0
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 2000.0 1.0 -2300.0
-ROT = 0.0 0.0 0.0
-MOVE = 4.0 0.0
+POS = 2000.000 1.000 -2300.000
+ROT = 0.000 0.000 0.000
+MOVE = 4.000 0.000
 TYPE = 0
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 2500.0 1.0 -2300.0
-ROT = 0.0 0.0 0.0
-MOVE = 4.0 0.0
+POS = 2500.000 1.000 -2300.000
+ROT = 0.000 0.000 0.000
+MOVE = 4.000 0.000
 TYPE = 0
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 2000.0 1.0 -1600.0
-ROT = 0.0 0.0 0.0
-MOVE = 5.0 0.0
+POS = 2000.000 1.000 -1600.000
+ROT = 0.000 0.000 0.000
+MOVE = 5.000 0.000
 TYPE = 1
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 1400.0 1.0 -1800.0
-ROT = 0.0 0.0 0.0
-MOVE = -5.0 0.0
+POS = 1400.000 1.000 -1800.000
+ROT = 0.000 0.000 0.000
+MOVE = -5.000 0.000
 TYPE = 1
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
 
 SET_ENEMY
-POS = 900.0 1.0 -1600.0
-ROT = 0.0 0.0 0.0
-MOVE = 4.5 0.0
+POS = 900.000 1.000 -1600.000
+ROT = 0.000 0.000 0.000
+MOVE = 4.500 0.000
 TYPE = 1
-INTERVAL = 40
+INTERVAL = 120
 END_ENEMYSET
+

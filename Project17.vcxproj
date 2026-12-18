@@ -154,6 +154,8 @@
     <ClCompile Include="enemy_bird.cpp" />
     <ClCompile Include="enemy_manager.cpp" />
     <ClCompile Include="fade.cpp" />
+    <ClCompile Include="pause.cpp" />
+    <ClCompile Include="title_menu.cpp" />
     <ClCompile Include="field.cpp" />
     <ClCompile Include="mesh_field.cpp" />
     <ClCompile Include="object_mesh.cpp" />
@@ -200,6 +202,8 @@
     <ClInclude Include="enemy_bird.h" />
     <ClInclude Include="enemy_manager.h" />
     <ClInclude Include="fade.h" />
+    <ClInclude Include="pause.h" />
+    <ClInclude Include="title_menu.h" />
     <ClInclude Include="field.h" />
     <ClInclude Include="mesh_field.h" />
     <ClInclude Include="object_mesh.h" />
