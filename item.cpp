@@ -23,8 +23,8 @@
 //**********************************************************************************
 //	マクロ定義
 //**********************************************************************************
-#define SIZE (40.0f)			// 判定上サイズ
-#define ROT_SPEED (0.03f)		// くるくる回る速さ(1フレームあたりのY軸回転量)
+#define SIZE (60.0f)				// 判定上サイズ
+#define ROT_SPEED (0.03f)			// くるくる回る速さ(1フレームあたりのY軸回転量)
 #define TILT_X (D3DX_PI * -0.5f)	// 横から見やすいようにX軸で起こす角度(90度)
 
 //==================================================================================
@@ -121,10 +121,13 @@ void CItem::Update(void)
 	CScene* pScene = pManager->GetScene();
 	CPlayer* pPlayer = pScene->GetPlayer();
 
-	// 当たり判定
-	if (pPlayer != nullptr && BallCollision(pPlayer->GetPPos(), pPlayer->GetRadius()))
+	// 当たり判定 (まだ取られていないときだけ調べる)
+	if (m_bGet == false && pPlayer != nullptr && BallCollision(pPlayer->GetPPos(), pPlayer->GetRadius()))
 	{
 		m_bGet = true;
+
+		// プレイヤーに取ったことを知らせる (チュートリアルのクリア判定に使う)
+		pPlayer->AddItemCount();
 	}
 
 	if (m_bGet == true)
@@ -143,9 +146,10 @@ void CItem::Update(void)
 			CManager* pManager = CManager::GetManager();
 			CGame* pGame = dynamic_cast<CGame*>(pManager->GetScene());
 
-			// ゲームシーン以外では処理しない
+			// ゲームシーン以外 (チュートリアルなど) ではスコアを足さずに、そのまま消える
 			if (pGame == nullptr)
 			{
+				Uninit();
 				return;
 			}
 

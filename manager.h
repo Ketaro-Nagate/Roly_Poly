@@ -64,6 +64,10 @@ public:
 	void SetPause(bool bPause);			// ポーズの開閉(音の一時停止・再開も行う)
 	CPause* GetPauseMenu(void) { return m_pPause; }
 
+	// ヒットストップ(指定フレームの間、画面を止める。描画と音はそのまま)
+	void SetHitStop(int nFrame) { m_nHitStop = nFrame; }
+	int GetHitStop(void) { return m_nHitStop; }
+
 	// フェード付きでシーンを切り替える(フェード中に呼ばれても無視)
 	void SetMode(CScene::MODE mode, CFade::TYPE fadeType = CFade::TYPE_BLACK, int nFadeFrame = FADE_DEFAULT_FRAME);
 	// フェードなしで即座にシーンを切り替える(CFadeが画面を覆いきった時に呼ぶ)
@@ -96,6 +100,7 @@ private:
 	CPause* m_pPause;					// ポーズメニュー
 	bool m_bPause;						// ポーズ中か
 	bool m_bInGame;						// リスタート
+	int m_nHitStop;						// ヒットストップの残りフレーム数
 
 	int m_nScore;						// ゲームからランキングへの受け渡し用
 	int m_nTimeLimit;					// 死んだときの保存用

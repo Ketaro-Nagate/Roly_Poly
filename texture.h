@@ -41,6 +41,7 @@ public:
 		TEX_RANK_5,			// 順位表示_5
 		TEX_RANK_BG,		// ランキング背景
 		TEX_NUMBER,			// 数字テクスチャ
+		TEX_FOUND,			// 敵に見つかったときの「！」
 		TEX_MAX
 	}TEXNUM;
 

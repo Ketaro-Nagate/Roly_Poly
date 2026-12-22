@@ -15,6 +15,7 @@
 #include "manager.h"
 #include "input.h"
 #include "texture.h"
+#include "sound.h"
 
 #include <fstream>
 #include <algorithm>
@@ -120,6 +121,13 @@ HRESULT CRanking::Init(CScene::MODE mode)
 
 	// 最新スコアは使用したら消しておく
 	CManager::GetManager()->SetScore(0);
+
+	// サウンドがあれば、ランキングのBGMに切り替える(画面のフェードが明けてから流れる)
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->PlayBGM(CSound::LABEL_BGM_RANKING);
+	}
 
 	return S_OK;
 }

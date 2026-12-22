@@ -14,6 +14,7 @@
 #include "game.h"
 #include "util.h"
 #include "player.h"
+#include "sound.h"
 
 //**********************************************************************************
 // マクロ定義
@@ -25,6 +26,9 @@
 #define ROTATION_SPREAD_FRAME	(60)			// 回り始めに半径が広がりきるまでの時間 (フレーム)
 #define BIRD_BODY_RADIUS	(40.0f)			// 敵同士・マップのオブジェクトと当たるときの半径
 											// (壁際のプレイヤーは壁から25、捕まえる距離は 10+25=35 なので、壁際でも届くよう 25+35=60 より小さくする)
+#define BIRD_CATCH_BGM_FADE	(10)				// 掴まれたとき、それまでのBGMを消すフェードのフレーム数
+#define BIRD_FOUND_BGM_FADE	(20)				// 見つかったとき、それまでのBGMを消すフェードのフレーム数
+#define BIRD_CATCH_HITSTOP_FRAME	(45)		// 捕まえた瞬間に画面を止めるフレーム数
 
 //==================================================================================
 // コンストラクタ
@@ -39,6 +43,7 @@ CEnemyBird::CEnemyBird()
 	m_nMoveCount = 0;
 	m_nTurnInterval = UTURN_FRAME;
 	m_bTurn = false;
+	m_bCatchBGMWait = false;
 	m_fUturnRot = 0.0f;
 	m_fTurnRemain = 0.0f;
 	m_sType = STYPE_BOX;
@@ -191,6 +196,20 @@ void CEnemyBird::Update(void)
 	// プレイヤーの取得
 	CPlayer* pPlayer = GetPlayer();
 
+	// 捕まえた後なら、ヒットストップが終わって動き出したここで連れていくBGMを流す
+	// (ヒットストップ中はUpdateが呼ばれないので、ここに来たときには画面が動き出している)
+	if (m_bCatchBGMWait == true)
+	{
+		m_bCatchBGMWait = false;
+
+		// サウンドがあれば、連れていかれるBGMに切り替える
+		CSound* pSound = CManager::GetManager()->GetSound();
+		if (pSound != nullptr)
+		{
+			pSound->PlayBGM(CSound::LABEL_BGM_ENEMY_CATCH);
+		}
+	}
+
 	//===== 状態管理 =====//
 	if (m_state == STATE_SERCH)						//--- 探索状態 ---//
 	{
@@ -234,6 +253,20 @@ void CEnemyBird::Update(void)
 		{
 			// 当たったとき、捕食モードへ
 			m_state = STATE_PREDATION;
+
+			// サウンドがあれば、見つかった音を鳴らし、鳴り終わってから敵に追われるBGMを流す
+			CSound* pSound = CManager::GetManager()->GetSound();
+			if (pSound != nullptr)
+			{
+				pSound->PlayBGMAfterSE(CSound::LABEL_SE_ENEMY_HIT, CSound::LABEL_BGM_ENEMY, BIRD_FOUND_BGM_FADE);
+			}
+
+			// ゲームシーンなら、プレイヤーの上に「！」を出して画面を少し止める
+			CScene* pScene = CManager::GetManager()->GetScene();
+			if (pScene != nullptr && pScene->GetMode() == CScene::MODE_GAME)
+			{
+				static_cast<CGame*>(pScene)->FoundPlayer();
+			}
 		}
 	}
 	else if (m_state == STATE_PREDATION)			//--- 捕食状態 ---//
@@ -586,5 +619,19 @@ void CEnemyBird::PredationPlayer(CPlayer* pPlayer)
 
 		// プレイヤーを操作不能にする
 		pPlayer->SwitchControl(false);
+
+		// サウンドがあれば、それまでのBGMを消して掴まれた音を鳴らす
+		CSound* pSound = CManager::GetManager()->GetSound();
+		if (pSound != nullptr)
+		{
+			pSound->FadeOutBGM(BIRD_CATCH_BGM_FADE);
+			pSound->Play(CSound::LABEL_SE_ENEMY_GRAB);
+		}
+
+		// 連れていかれるBGMは、ヒットストップが終わって動き出してから流す
+		m_bCatchBGMWait = true;
+
+		// 捕まえた瞬間に画面をビタッと止める
+		CManager::GetManager()->SetHitStop(BIRD_CATCH_HITSTOP_FRAME);
 	}
 }

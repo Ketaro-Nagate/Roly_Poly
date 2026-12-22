@@ -13,6 +13,7 @@
 #include "renderer.h"
 #include "texture.h"
 #include "input.h"
+#include "sound.h"
 
 //**********************************************************************************
 // 定数
@@ -197,6 +198,13 @@ CTitleMenu::MENU CTitleMenu::UpdateInput(void)
 	{
 		m_nCntAnim = 0;
 		SetVtx();
+
+		// サウンドがあれば、カーソル移動音を鳴らす
+		CSound* pSound = CManager::GetManager()->GetSound();
+		if (pSound != nullptr)
+		{
+			pSound->Play(CSound::LABEL_SE_SELECT);
+		}
 	}
 
 	// Enterで選択中の項目を決定する

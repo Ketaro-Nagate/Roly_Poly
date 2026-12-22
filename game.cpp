@@ -23,11 +23,17 @@
 #include "enemy_manager.h"
 #include "DebugProc.h"
 #include "CObject3D_Hit.h"
+#include "sound.h"
+#include "billboard.h"
 
 //**********************************************************************************
 // マクロ定義
 //**********************************************************************************
 #define NUM_LIGHT 3
+#define FOUND_HITSTOP_FRAME		(30)		// 見つかったときに画面を止めるフレーム数
+#define FOUND_MARK_FRAME		(60)		// 画面が動き出してから「！」を出しておくフレーム数
+#define FOUND_MARK_SIZE			(60.0f)		// 「！」の大きさ (幅・高さ)
+#define FOUND_MARK_HEIGHT		(60.0f)		// 「！」をプレイヤーの位置からどれだけ上に出すか
 
 
 //==================================================================================
@@ -49,6 +55,9 @@ CGame::CGame():CScene(MODE_GAME)
 	m_bTimerStop = false;
 	m_bOcclusion = true;
 	m_pEnemyManager = nullptr;
+	m_pFoundMark = nullptr;
+	m_nFoundMarkLife = 0;
+	m_bFound = false;
 }
 
 //==================================================================================
@@ -140,6 +149,13 @@ HRESULT CGame::Init(CScene::MODE mode)
 		m_pEnemyManager = CEnemyManager::Create(120, 4);
 	}
 
+	// サウンドがあれば、ゲームのBGMに切り替える(画面のフェードが明けてから流れる)
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->PlayBGM(CSound::LABEL_BGM_GAME);
+	}
+
 	return S_OK;
 }
 
@@ -205,6 +221,13 @@ void  CGame::Uninit(void)
 	// オブジェクトを破棄
 	CObject::ReleaseAll();
 
+	// 「！」は上でまとめて破棄されたので、持っている参照を消す
+	m_pFoundMark = nullptr;
+	m_nFoundMarkLife = 0;
+
+	// ヒットストップが残ったまま次のシーンへ行かないよう解除する
+	CManager::GetManager()->SetHitStop(0);
+
 	// カメラリセット
 	CManager::GetManager()->GetCamera()->ResetCamera();
 
@@ -251,6 +274,26 @@ void CGame::Update(void)
 	m_pItemManager->Update();
 
 	m_pEnemyManager->Update();
+
+	//--- 見つかったときの「！」 ---//
+	// 「！」を出していれば、プレイヤーの上に付いていかせ、時間が来たら消す
+	if (m_pFoundMark != nullptr)
+	{
+		// プレイヤーがいれば、その頭の上へ動かす
+		if (m_pPlayer != nullptr)
+		{
+			m_pFoundMark->SetPosition(m_pPlayer->GetPos() + D3DXVECTOR3(0.0f, FOUND_MARK_HEIGHT, 0.0f));
+		}
+
+		// 出しておく時間を減らし、なくなったら「！」を消す
+		m_nFoundMarkLife--;
+		if (m_nFoundMarkLife <= 0)
+		{
+			// 「！」の破棄
+			m_pFoundMark->Uninit();
+			m_pFoundMark = nullptr;
+		}
+	}
 
 	//--- カメラとプレイヤーの間にあるモデルを半透明にする ---//
 	// F4キーで半透明の処理のON/OFFを切り替える (OFFにすると少しずつ不透明へ戻る)
@@ -329,4 +372,34 @@ void CGame::EndScene(CScene::MODE nextmode)
 {
 	m_bEnd = true;
 	m_NextScene = nextmode;
+}
+
+//==================================================================================
+// 敵に見つかったとき (プレイヤーの上に「！」を出し、画面を少し止める)
+//==================================================================================
+void CGame::FoundPlayer(void)
+{
+	// 演出は最初に見つかったときだけにする
+	if (m_bFound == true)
+	{
+		return;
+	}
+	m_bFound = true;
+
+	// プレイヤーがいれば、その頭の上に「！」を出す
+	if (m_pPlayer != nullptr && m_pFoundMark == nullptr)
+	{
+		D3DXVECTOR3 pos = m_pPlayer->GetPos() + D3DXVECTOR3(0.0f, FOUND_MARK_HEIGHT, 0.0f);
+
+		// 「！」のビルボードを生成し、何よりも手前に通常の半透明合成で描くようにする
+		m_pFoundMark = CBillboard::Create(pos, FOUND_MARK_SIZE, FOUND_MARK_SIZE, CTexture::TEX_FOUND);
+		m_pFoundMark->SetZTest(false);
+		m_pFoundMark->SetAddBlend(false);
+
+		// 画面が止まっている間は数えないので、動き出してからの時間を入れる
+		m_nFoundMarkLife = FOUND_MARK_FRAME;
+	}
+
+	// 画面をビタッと止める
+	CManager::GetManager()->SetHitStop(FOUND_HITSTOP_FRAME);
 }

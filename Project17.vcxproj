@@ -189,6 +189,7 @@
     <ClCompile Include="texture.cpp" />
     <ClCompile Include="title.cpp" />
     <ClCompile Include="tutorial.cpp" />
+    <ClCompile Include="tutorial_step.cpp" />
     <ClCompile Include="util.cpp" />
     <ClCompile Include="wall.cpp" />
   </ItemGroup>
@@ -237,6 +238,7 @@
     <ClInclude Include="texture.h" />
     <ClInclude Include="title.h" />
     <ClInclude Include="tutorial.h" />
+    <ClInclude Include="tutorial_step.h" />
     <ClInclude Include="util.h" />
     <ClInclude Include="wall.h" />
   </ItemGroup>

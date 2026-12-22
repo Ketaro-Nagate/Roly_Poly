@@ -61,6 +61,8 @@ public:
 	void DeadProcessing(void);
 	void DriftBoost(void);
 	void UpdateDriftParticle(void);
+	void UpdateDriftSound(void);			// ドリフト中だけドリフト音を鳴らす
+	void StopDriftSound(void);			// ドリフト音を止める
 
 	D3DXVECTOR3 GetPos(void) { return m_pos; }
 	D3DXVECTOR3* GetPPos(void) { return &m_pos; }
@@ -71,7 +73,7 @@ public:
 	void SetPos(D3DXVECTOR3 set) { m_pos = set; }
 	void SetPosY(float set) { m_pos.y = set; }
 	void SetRot(D3DXVECTOR3 set) { m_rot = set; }
-	void SwitchControl(bool bControl) { m_bControl = bControl; }
+	void SwitchControl(bool bControl);
 	STATE GetState(void) { return m_state; }
 	void UseGravity(bool bUse) { m_bGravity = bUse; }
 	bool IsDrift(void) { return m_bDrift; }
@@ -79,6 +81,13 @@ public:
 	bool IsLanding(void) { return m_bLanding; }			// 地面に立っているか (浮いていないか)
 	void Bounce(D3DXVECTOR3 move);						// 指定した勢いで飛ばす (上向き・横向き両方)
 	int GetDriftDir(void) { return m_nDriftDir; }
+	int GetDriftStage(void);							// ドリフトの溜め段階 (0:していない / 1:加速なし / 2:加速あり / 3:加速最大)
+	float GetBoostRate(void);							// ドリフト後の加速が残っている割合 (0.0:加速していない ～ 1.0:最大の加速)
+	bool IsControl(void) { return m_bControl; }			// 操作できるか (配置モード・カメラ操作モード中はfalse)
+	int GetDriftBoostCount(void) { return m_nCntDriftBoost; }	// ドリフト後の加速を出した回数 (チュートリアルで使う)
+	int GetBounceCount(void) { return m_nCntBounce; }			// 花弁などで飛ばされた回数 (チュートリアルで使う)
+	int GetItemCount(void) { return m_nCntItem; }				// アイテムを取った回数 (チュートリアルで使う)
+	void AddItemCount(void) { m_nCntItem++; }					// アイテムを取ったことを知らせる (アイテムから呼ぶ)
 
 private:
 	D3DXVECTOR3 m_pos;					// 位置
@@ -101,6 +110,7 @@ private:
 	bool m_bControl;					// 操作可能か
 	float m_fRotMove;					// 実際に進む向き (ドリフト中は向きより遅れて曲がる)
 	bool m_bDrift;						// ドリフト中か
+	bool m_bDriftSound;					// ドリフト音を鳴らしているか
 	int m_nDriftCount;					// ドリフトを続けているフレーム数
 	int m_nDriftDir;					// ドリフト方向 (左-1 / 右1 / ドリフトしていない0)
 	int m_nExitCount;					// ドリフト後の立ち上がりの残りフレーム数
@@ -108,6 +118,9 @@ private:
 	bool m_bLanding;					// 地面に立っているか (このフレームの判定に使う)
 	bool m_bLandingNext;				// 床や足場から届いた着地の知らせ (次の更新でm_bLandingへ移す)
 	D3DXVECTOR3 m_moveLaunch;			// 花弁などに飛ばされた横の勢い (転がる移動とは別に足す)
+	int m_nCntDriftBoost;				// ドリフト後の加速を出した回数
+	int m_nCntBounce;					// 花弁などで飛ばされた回数
+	int m_nCntItem;						// アイテムを取った回数
 
 	D3DXVECTOR3 m_rot;					// 角度
 	D3DXVECTOR3 m_rotDest;				// 目標角度

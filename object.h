@@ -46,7 +46,7 @@ public:
 
 	static void ReleaseAll(void);
 	static void UpdateAll(void);
-	static void DrawAll(void);
+	static void DrawAll(bool b3D = true, bool bUI = true);
 
 	static int GetNumAll(void) { return m_nNumAll; }
 	static CObject* GetTop(int nPriority) { return m_pTop[nPriority]; }

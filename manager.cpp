@@ -38,6 +38,7 @@ CManager::CManager()
 	m_pInputKeyboard = nullptr;
 	m_bInGame = false;
 	m_bPause = false;
+	m_nHitStop = 0;
 	m_pDebugProc = nullptr;
 	m_pInputMouse = nullptr;
 	m_pCamera = nullptr;
@@ -98,6 +99,7 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		m_pTexture->Register("data\\TEXTURE\\ranking_5_000.png");		// 順位表示_5
 		m_pTexture->Register("data\\TEXTURE\\bg.png");					// ランキング背景
 		m_pTexture->Register("data\\TEXTURE\\number001.png");
+		m_pTexture->Register("data\\TEXTURE\\FindUI.png");				// 敵に見つかったときの「！」
 	}
 
 	//--- サウンドインスタンス生成・初期化 ---//
@@ -186,16 +188,16 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		}
 	}
 
-	//--- シーンを生成 ---//
-	if (m_pScene == nullptr)
-	{
-		m_pScene = CScene::Create(CScene::MODE_TITLE);
-	}
-
 	// フェードがあれば、起動直後は黒からフェードインさせる
 	if (m_pFade != nullptr)
 	{
 		m_pFade->StartIn(CFade::TYPE_BLACK);
+	}
+
+	//--- シーンを生成 ---//
+	if (m_pScene == nullptr)
+	{
+		m_pScene = CScene::Create(CScene::MODE_TITLE);
 	}
 
 	return S_OK;
@@ -356,8 +358,13 @@ void CManager::Update(void)
 		}
 	}
 
+	// ヒットストップ中なら、残りフレームを減らすだけで更新は止める (描画はそのまま続くので画面が止まって見える)
+	if (m_bPause == false && m_nHitStop > 0)
+	{
+		m_nHitStop--;
+	}
 	// ポーズ中でなければ、カメラ・描画オブジェクト・シーンを更新する
-	if (m_bPause == false)
+	else if (m_bPause == false)
 	{
 		m_pCamera->Update();
 		m_pRenderer->Update();
@@ -379,6 +386,12 @@ void CManager::Update(void)
 	if (m_pInputKeyboard->GetTrigger(DIK_F1))
 	{
 		m_pDebugProc->SwitchDebugProc();
+	}
+
+	// Mキーでゲームの音のミュートを切り替える
+	if (m_pSound != nullptr && m_pInputKeyboard->GetTrigger(DIK_M))
+	{
+		m_pSound->SetMute(!m_pSound->IsMute());
 	}
 
 	// サウンドがあれば、BGMのフェードを進める
@@ -467,11 +480,10 @@ void CManager::ChangeMode(CScene::MODE mode)
 	// ポーズ中に遷移した場合(RETRY・QUIT)は、前のシーンの音を止めてポーズを解除する
 	if (m_bPause == true)
 	{
-		// サウンドがあれば、一時停止中の音を捨ててから一時停止状態を戻す
+		// サウンドがあれば、一時停止で止めた音だけ捨てて一時停止状態を戻す(決定音は鳴らしたままにする)
 		if (m_pSound != nullptr)
 		{
-			m_pSound->Stop();
-			m_pSound->Resume();
+			m_pSound->DiscardPause();
 		}
 
 		m_bPause = false;

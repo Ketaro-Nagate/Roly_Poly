@@ -20,9 +20,9 @@
 //**********************************************************************************
 //	マクロ定義
 //**********************************************************************************
-#define PETAL_BOUNCE_POWER	(80.0f)		// バウンドしたときの上向きの移動量
 #define PETAL_CLIMB_MARGIN	(20.0f)		// 足場の端より少し下にいても斜面へ乗れる高さ
 #define PETAL_SNAP_DOWN		(20.0f)		// 乗ったまま下り坂を進むとき、足場に吸い付く高さ
+#define PETAL_STAND_COS		(0.707f)	// 上方向の真上向きの成分がこれ以上なら立っていられる (cos45度。これより急なら壁に当たる扱い)
 
 #define PROMPT_TEXTURE		"data\\TEXTURE\\push_enter.png"	// バウンドできることを知らせる画像
 #define PROMPT_SIZE			(100.0f)	// 出きったときの表示の大きさ (幅・高さ)
@@ -41,6 +41,7 @@ CPetal::CPetal()
 	m_fSlopeHeight = 0.0f;
 	m_bRide = false;
 	m_bAuto = false;
+	m_fPower = PETAL_BOUNCE_POWER;
 	m_pPrompt = nullptr;
 	m_fPromptRate = 0.0f;
 }
@@ -55,13 +56,13 @@ CPetal::~CPetal()
 //==================================================================================
 // 生成
 //==================================================================================
-CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto)
+CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto, float fPower)
 {
 	// インスタンス生成
 	CPetal* pPetal = new CPetal;
 
 	// 初期化
-	pPetal->Init(pos, rot, flatSize, slope, pFileName, bAuto);
+	pPetal->Init(pos, rot, flatSize, slope, pFileName, bAuto, fPower);
 
 	// ポインタをかえす
 	return pPetal;
@@ -70,13 +71,14 @@ CPetal* CPetal::Create(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D
 //==================================================================================
 // 初期化処理
 //==================================================================================
-HRESULT CPetal::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto)
+HRESULT CPetal::Init(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 flatSize, D3DXVECTOR2 slope, const char* pFileName, bool bAuto, float fPower)
 {
 	// 形の保存 (マイナスが入っても形が壊れないよう正の値にする)
 	m_flatSize = D3DXVECTOR2(fabsf(flatSize.x), fabsf(flatSize.y));
 	m_fSlopeWidth = fabsf(slope.x);
 	m_fSlopeHeight = slope.y;
 	m_bAuto = bAuto;
+	m_fPower = fPower;
 	m_bRide = false;
 
 	// 箱オブジェクトとして初期化する (サイズは斜面まで含めた足場全体)
@@ -121,32 +123,36 @@ void CPetal::Update(void)
 		return;
 	}
 
-	// 上に乗る当たり判定
-	bool bOnFlat = false;		// 真ん中の平らな面に乗っているか
-	bool bLand = PetalCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), &bOnFlat);
+	// 花弁の面に当たる判定 (花弁の向きに合わせて判定する)
+	bool bOnFlat = false;		// 真ん中の平らな面に当たっているか
+	bool bStand = false;		// 立っていられる傾きか (急な傾き・縦置きは壁に当たる扱い)
+	bool bHit = PetalCollision(pPlayer->GetPPos(), pPlayer->GetPosDest(), pPlayer->GetRadius(), &bOnFlat, &bStand);
 
-	// SPACEで飛ぶ花弁だけ、バウンドできるところ(真ん中の平らな面)に乗っている間に表示を出す
-	UpdatePrompt(m_bAuto == false && bLand && bOnFlat);
+	// SPACEで飛ぶ花弁だけ、バウンドできるところ(立っていられる平らな面)に乗っている間に表示を出す
+	UpdatePrompt(m_bAuto == false && bHit && bStand && bOnFlat);
 
-	// 乗っていなければ何もしない
-	if (bLand == false)
+	// 当たっていなければ何もしない
+	if (bHit == false)
 	{
 		return;
 	}
 
-	// 地面に立っている扱いにする (ドリフトやジャンプ回数のため)
-	pPlayer->SetLanding();
-	pPlayer->ResetJumpCount();
+	// 立っていられる傾きなら、地面に立っている扱いにする (ドリフトやジャンプ回数のため)
+	if (bStand == true)
+	{
+		pPlayer->SetLanding();
+		pPlayer->ResetJumpCount();
+	}
 
 	bool bLaunch = false;		// このフレームでプレイヤーを飛ばすか
 
-	// 触れたら飛ぶ花弁は、斜面でも平らな面でも乗った瞬間に飛ばす
+	// 触れたら飛ぶ花弁は、どの向きに置いてあっても、面に当たった瞬間に飛ばす
 	if (m_bAuto == true)
 	{
 		bLaunch = true;
 	}
-	// SPACEで飛ぶ花弁は、真ん中の平らな面に乗ってSPACEを押した瞬間に飛ばす
-	else if (bOnFlat == true && pKey != nullptr && pKey->GetTrigger(DIK_SPACE))
+	// SPACEで飛ぶ花弁は、立っていられる平らな面に乗ってSPACEを押した瞬間に飛ばす
+	else if (bStand == true && bOnFlat == true && pKey != nullptr && pKey->GetTrigger(DIK_SPACE))
 	{
 		bLaunch = true;
 	}
@@ -155,9 +161,22 @@ void CPetal::Update(void)
 	if (bLaunch == true)
 	{
 		// 花弁の向きから飛ぶ方向を求め、勢いを掛ける
-		pPlayer->Bounce(GetLaunchDirection() * PETAL_BOUNCE_POWER);
+		pPlayer->Bounce(GetLaunchDirection() * m_fPower);
 		m_bRide = false;
 	}
+}
+
+//==================================================================================
+// 花弁の回転マトリックスを求める (モデルの描画と同じ回し方)
+//==================================================================================
+D3DXMATRIX CPetal::GetRotMatrix(void)
+{
+	const D3DXVECTOR3 rot = *GetRot();		// 花弁の角度
+	D3DXMATRIX mtxRot;						// 花弁の回転マトリックス
+
+	// モデルの描画と同じ順番で回転させる
+	D3DXMatrixRotationYawPitchRoll(&mtxRot, rot.y, rot.x, rot.z);
+	return mtxRot;
 }
 
 //==================================================================================
@@ -165,13 +184,11 @@ void CPetal::Update(void)
 //==================================================================================
 D3DXVECTOR3 CPetal::GetLaunchDirection(void)
 {
-	const D3DXVECTOR3 rot = *GetRot();		// 花弁の角度
-	D3DXMATRIX mtxRot;						// 花弁の回転マトリックス
-	D3DXVECTOR3 dir;						// 飛ぶ方向
+	const D3DXMATRIX mtxRot = GetRotMatrix();	// 花弁の回転マトリックス
 	const D3DXVECTOR3 up(0.0f, 1.0f, 0.0f);	// 回転させる前の上方向
+	D3DXVECTOR3 dir;						// 飛ぶ方向
 
-	// モデルの描画と同じ順番で回転させ、モデルの上方向を求める
-	D3DXMatrixRotationYawPitchRoll(&mtxRot, rot.y, rot.x, rot.z);
+	// 回転させる前の上方向を回して、モデルの上方向を求める
 	D3DXVec3TransformNormal(&dir, &up, &mtxRot);
 
 	// 長さを1にそろえる
@@ -188,24 +205,14 @@ void CPetal::Draw(void)
 }
 
 //==================================================================================
-// 指定位置の足場の高さを求める (足場の外ならfalse)
+// 花弁から見た位置での足場の高さを求める (足場の外ならfalse)
+// x, z は花弁から見た位置。高さも花弁の中心からの高さ (花弁の上方向が+)
 //==================================================================================
 bool CPetal::GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat)
 {
-	const D3DXVECTOR3 pos = *GetPos();		// 花弁の位置
-	const float rotY = GetRot()->y;			// 花弁のY回転
-	const float cosY = cosf(rotY);			// Y軸回転角のコサイン
-	const float sinY = sinf(rotY);			// Y軸回転角のサイン
-
-	// 花弁の回転に合わせてローカル座標へ変換する (箱の当たり判定と同じ向き)
-	const float offsetX = x - pos.x;						// 花弁の中心からのX距離
-	const float offsetZ = z - pos.z;						// 花弁の中心からのZ距離
-	const float localX = offsetX * cosY - offsetZ * sinY;	// 花弁基準のX座標
-	const float localZ = offsetX * sinY + offsetZ * cosY;	// 花弁基準のZ座標
-
 	// 平らな面の端から、どれだけ外へ出ているか
-	float outX = fabsf(localX) - m_flatSize.x;		// X方向に平らな面からはみ出した長さ
-	float outZ = fabsf(localZ) - m_flatSize.y;		// Z方向に平らな面からはみ出した長さ
+	float outX = fabsf(x) - m_flatSize.x;		// X方向に平らな面からはみ出した長さ
+	float outZ = fabsf(z) - m_flatSize.y;		// Z方向に平らな面からはみ出した長さ
 	if (outX < 0.0f) outX = 0.0f;
 	if (outZ < 0.0f) outZ = 0.0f;
 	const float out = (outX > outZ) ? outX : outZ;	// 斜面を下った長さ
@@ -226,58 +233,84 @@ bool CPetal::GetSurfaceHeight(float x, float z, float* pHeight, bool* pOnFlat)
 	}
 
 	// 平らな面は一番高く、斜面は外側ほど低くする ( ／----＼ の形 )
-	*pHeight = pos.y + m_fSlopeHeight * (1.0f - rate);
+	*pHeight = m_fSlopeHeight * (1.0f - rate);
 	*pOnFlat = (out <= 0.0f);
 	return true;
 }
 
 //==================================================================================
-// 上に乗る当たり判定
+// 花弁の面に当たる判定 (当たったらtrue)
+// プレイヤーの位置を花弁から見た向きに直してから、花弁を水平に置いたときと同じ判定をし、
+// めり込んだ分を花弁の上方向へ押し戻す。どんな角度に回して置いても見た目どおりに当たる。
 //==================================================================================
-bool CPetal::PetalCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRadius, bool* pOnFlat)
+bool CPetal::PetalCollision(D3DXVECTOR3* pos, D3DXVECTOR3 posold, float fRadius, bool* pOnFlat, bool* pStand)
 {
+	*pOnFlat = false;
+	*pStand = false;
+
+	// 花弁の回転と、その逆回転 (回転だけのマトリックスなので、転置が逆回転になる)
+	const D3DXMATRIX mtxRot = GetRotMatrix();		// 花弁の回転
+	D3DXMATRIX mtxInv;								// 花弁の逆回転
+	D3DXMatrixTranspose(&mtxInv, &mtxRot);
+
+	// 花弁の上方向 (押し戻す向き・飛ぶ向き)
+	const D3DXVECTOR3 up = GetLaunchDirection();
+
+	// 上方向がどれだけ真上を向いているかで、立っていられる傾きかを決める
+	const bool bStand = (up.y >= PETAL_STAND_COS);
+
+	// 今と前のフレームのプレイヤーの位置を、花弁から見た位置に直す
+	const D3DXVECTOR3 offset = *pos - *GetPos();		// 花弁の中心から今の位置まで
+	const D3DXVECTOR3 offsetOld = posold - *GetPos();	// 花弁の中心から前の位置まで
+	D3DXVECTOR3 local;		// 花弁から見た今の位置
+	D3DXVECTOR3 localOld;	// 花弁から見た前の位置
+	D3DXVec3TransformNormal(&local, &offset, &mtxInv);
+	D3DXVec3TransformNormal(&localOld, &offsetOld, &mtxInv);
+
 	float surface = 0.0f;		// 今の位置の足場の高さ
 	bool bOnFlat = false;		// 今の位置が平らな面か
-	*pOnFlat = false;
 
-	// 足場の外にいるなら乗っていない
-	if (GetSurfaceHeight(pos->x, pos->z, &surface, &bOnFlat) == false)
+	// 足場の外にいるなら当たっていない
+	if (GetSurfaceHeight(local.x, local.z, &surface, &bOnFlat) == false)
 	{
 		m_bRide = false;
 		return false;
 	}
 
 	// 前の位置の足場の高さ (足場の外にいたなら、花弁の一番低いところ)
-	float surfaceOld = GetPos()->y;		// 前の位置の足場の高さ
-	bool bOldFlat = false;				// 前の位置が平らな面か (使わない)
-	GetSurfaceHeight(posold.x, posold.z, &surfaceOld, &bOldFlat);
+	float surfaceOld = 0.0f;		// 前の位置の足場の高さ
+	bool bOldFlat = false;			// 前の位置が平らな面か (使わない)
+	GetSurfaceHeight(localOld.x, localOld.z, &surfaceOld, &bOldFlat);
 
-	const float bottom = pos->y - fRadius;			// プレイヤーの一番下
-	const float bottomOld = posold.y - fRadius;		// 前のフレームのプレイヤーの一番下
-	bool bLand = false;								// 足場に乗せるか
+	const float bottom = local.y - fRadius;			// プレイヤーの、花弁に一番近いところ
+	const float bottomOld = localOld.y - fRadius;	// 前のフレームのプレイヤーの、花弁に一番近いところ
+	bool bHit = false;								// 当たったか
 
-	// 前は足場より上にいて、今は足場にめり込んでいるなら乗せる (斜面を登るときもここ)
+	// 前は面より手前にいて、今は面にめり込んでいるなら当たり (斜面を登るときもここ)
 	if (bottom <= surface && bottomOld >= surfaceOld - PETAL_CLIMB_MARGIN)
 	{
-		bLand = true;
+		bHit = true;
 	}
-	// 前のフレームも乗っていて、少しだけ浮いたなら吸い付かせる (下り坂で浮かないように)
-	else if (m_bRide == true && bottom > surface && bottom <= surface + PETAL_SNAP_DOWN)
+	// 立っていられる傾きで、前のフレームも乗っていて少しだけ浮いたなら吸い付かせる (下り坂で浮かないように)
+	// (急な傾きや縦置きで吸い付かせると、壁に張り付いてしまうので行わない)
+	else if (bStand == true && m_bRide == true && bottom > surface && bottom <= surface + PETAL_SNAP_DOWN)
 	{
-		bLand = true;
+		bHit = true;
 	}
 
-	// 乗せないなら終わり
-	if (bLand == false)
+	// 当たっていないなら終わり
+	if (bHit == false)
 	{
 		m_bRide = false;
 		return false;
 	}
 
-	// 足場の上に立たせる
-	pos->y = surface + fRadius;
+	// めり込んだ分だけ、花弁の上方向へ押し戻す
+	*pos += up * ((surface + fRadius) - local.y);
+
 	m_bRide = true;
 	*pOnFlat = bOnFlat;
+	*pStand = bStand;
 	return true;
 }
 
@@ -347,8 +380,8 @@ void CPetal::UpdatePrompt(bool bShow)
 	const float scaleRate = 1.0f + (back + 1.0f) * (rate - 1.0f) * (rate - 1.0f) * (rate - 1.0f) + back * (rate - 1.0f) * (rate - 1.0f);	// 大きさの割合
 
 	// 表示の下の端を、花の平らな面の中心から上へ上げていく
-	D3DXVECTOR3 pos = *GetPos();							// 表示の位置 (下の端の中心)
-	pos.y += m_fSlopeHeight + PROMPT_RISE * riseRate;
+	D3DXVECTOR3 pos = *GetPos() + GetLaunchDirection() * m_fSlopeHeight;	// 表示の位置 (下の端の中心。平らな面の中心から始める)
+	pos.y += PROMPT_RISE * riseRate;
 
 	// 位置・大きさ・透明度を反映する
 	m_pPrompt->SetPosition(pos);

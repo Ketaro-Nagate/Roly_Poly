@@ -28,6 +28,7 @@ class CScore;
 class CLife;
 class CStartUI;
 class CItemManager;
+class CBillboard;
 
 //**********************************************************************************
 // クラス定義
@@ -58,6 +59,7 @@ public:
 	CEnemyManager* GetEnemyManager(void) { return m_pEnemyManager; }
 	CItemManager* GetItemManager(void) { return m_pItemManager; }
 	void EndScene(CScene::MODE nextmode);
+	void FoundPlayer(void);				// 敵に見つかったとき(「！」を出して画面を少し止める)
 
 private:
 	CLight* m_pLight[3];				// ライト
@@ -74,6 +76,9 @@ private:
 	bool m_bTimerStop;					// タイマー停止中か(Oキーで切り替え)
 	bool m_bOcclusion;					// カメラとプレイヤーの間のモデルを半透明にするか(F4キーで切り替え)
 	CEnemyManager* m_pEnemyManager;		// 敵のマネージャ
+	CBillboard* m_pFoundMark;			// 見つかったときにプレイヤーの上に出す「！」
+	int m_nFoundMarkLife;				// 「！」を出しておく残りフレーム数
+	bool m_bFound;						// もう敵に見つかったか(最初の1回だけ演出する)
 
 
 };

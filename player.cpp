@@ -21,6 +21,7 @@
 #include "particle.h"
 #include "enemy.h"
 #include "game.h"
+#include "sound.h"
 
 //**********************************************************************************
 // マクロ定義
@@ -70,6 +71,7 @@
 #define DRIFT_COL_NONE		D3DXCOLOR(1.0f, 1.0f, 1.0f, 0.6f)	// 加速しない長さの火花の色
 #define DRIFT_COL_BOOST		D3DXCOLOR(1.0f, 0.5f, 0.1f, 1.0f)	// 加速する長さの火花の色
 #define DRIFT_COL_FULL		D3DXCOLOR(0.3f, 0.6f, 1.0f, 1.0f)	// 加速が最大の火花の色
+#define DRIFT_SOUND_FADE		(8)			// ドリフトをやめたとき、ドリフト音を消すフレーム数
 
 //**********************************************************************************
 //グローバル変数
@@ -124,12 +126,16 @@ CPlayer::CPlayer()
 	m_nDeathCount = 0;
 	m_fRotMove = 0.0f;
 	m_bDrift = false;
+	m_bDriftSound = false;
 	m_nDriftCount = 0;
 	m_nDriftDir = 0;
 	m_nExitCount = 0;
 	m_fSteerRot = 0.0f;
 	m_bLanding = false;
 	m_bLandingNext = false;
+	m_nCntDriftBoost = 0;
+	m_nCntBounce = 0;
+	m_nCntItem = 0;
 	m_moveLaunch = NULL_D3DXVECTOR3;
 	m_pDriftParticle = nullptr;
 }
@@ -316,6 +322,9 @@ void CPlayer::Uninit(void)
 		m_Particle = nullptr;
 	}
 
+	// ドリフト音が鳴っていれば止める
+	StopDriftSound();
+
 	// ドリフトのパーティクルは自分の位置を参照しているので、先に破棄する
 	if (m_pDriftParticle != nullptr)
 	{
@@ -392,6 +401,9 @@ void CPlayer::Update(void)
 	//==========================//
 	//--- ドリフトのパーティクル ---//
 	UpdateDriftParticle();
+
+	// ドリフト中だけドリフト音を鳴らす
+	UpdateDriftSound();
 
 	//==========================//
 	//------- 死亡時処理 -------//
@@ -562,7 +574,8 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	}
 #else
 	//--- プレイヤー移動 ---//
-	if (pkey->GetPress(DIK_W))
+	// 地面に立っているときだけ、Wで前進できる (空中では押していない扱い)
+	if (pkey->GetPress(DIK_W) && m_bLanding == true)
 	{
 		bMove = true;			// 移動判定TRUE
 	}
@@ -875,6 +888,16 @@ void CPlayer::DriftBoost(void)
 		fRate = 1.0f;
 	}
 
+	// 加速を出した回数を数える (チュートリアルのクリア判定に使う)
+	m_nCntDriftBoost++;
+
+	// サウンドがあれば、加速する音を鳴らす
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->Play(CSound::LABEL_SE_DRIFT_BOOST);
+	}
+
 	//--- 加速する向きをカメラの向いている方向にする ---//
 	CCamera* pCamera = CManager::GetManager()->GetCamera();
 
@@ -966,6 +989,75 @@ void CPlayer::UpdateDriftParticle(void)
 }
 
 //==================================================================================
+// 操作できるかの切り替え (操作できなくなったら、ドリフト音もすぐ止める)
+//==================================================================================
+void CPlayer::SwitchControl(bool bControl)
+{
+	m_bControl = bControl;
+
+	// 捕まったときなどは画面が止まって更新されないので、ここでドリフト音を止める
+	if (bControl == false)
+	{
+		StopDriftSound();
+	}
+}
+
+//==================================================================================
+// ドリフト中だけドリフト音を鳴らす
+//==================================================================================
+void CPlayer::UpdateDriftSound(void)
+{
+	// ドリフトを始めたら、ドリフト音をループで鳴らし始める
+	if (m_bDrift == true && m_bDriftSound == false)
+	{
+		CSound* pSound = CManager::GetManager()->GetSound();
+
+		// サウンドがあれば鳴らす
+		if (pSound != nullptr)
+		{
+			pSound->PlayLoop(CSound::LABEL_SE_DRIFT);
+		}
+
+		m_bDriftSound = true;
+	}
+	// ドリフトをやめたら、ドリフト音を少しずつ消す
+	else if (m_bDrift == false && m_bDriftSound == true)
+	{
+		CSound* pSound = CManager::GetManager()->GetSound();
+
+		// サウンドがあれば消す
+		if (pSound != nullptr)
+		{
+			pSound->StopLoop(CSound::LABEL_SE_DRIFT, DRIFT_SOUND_FADE);
+		}
+
+		m_bDriftSound = false;
+	}
+}
+
+//==================================================================================
+// ドリフト音を止める (鳴らしていなければ何もしない)
+//==================================================================================
+void CPlayer::StopDriftSound(void)
+{
+	// ドリフト音を鳴らしていなければ止めるものが無い
+	if (m_bDriftSound == false)
+	{
+		return;
+	}
+
+	CSound* pSound = CManager::GetManager()->GetSound();
+
+	// サウンドがあれば、すぐ止める
+	if (pSound != nullptr)
+	{
+		pSound->StopLoop(CSound::LABEL_SE_DRIFT);
+	}
+
+	m_bDriftSound = false;
+}
+
+//==================================================================================
 // 死亡時処理
 //==================================================================================
 void CPlayer::DeadProcessing(void)
@@ -1010,4 +1102,56 @@ void CPlayer::Bounce(D3DXVECTOR3 move)
 	// 跳んだ瞬間から浮いている扱いにする
 	m_bLanding = false;
 	m_bLandingNext = false;
+
+	// 飛ばされた回数を数える (チュートリアルのクリア判定に使う)
+	m_nCntBounce++;
+}
+
+//==================================================================================
+// ドリフトの溜め段階 (火花の色と同じ区切り。カメラの演出に使う)
+//==================================================================================
+int CPlayer::GetDriftStage(void)
+{
+	// ドリフトしていなければ段階なし
+	if (m_bDrift == false)
+	{
+		return 0;
+	}
+
+	// 加速が最大になる長さまで溜めた
+	if (m_nDriftCount >= DRIFT_BOOST_FULL)
+	{
+		return 3;
+	}
+
+	// 加速する長さまで溜めた
+	if (m_nDriftCount >= DRIFT_BOOST_MIN)
+	{
+		return 2;
+	}
+
+	// まだ加速しない長さ
+	return 1;
+}
+
+//==================================================================================
+// ドリフト後の加速が残っている割合 (通常の速さを超えている分を、最大の加速量で割る)
+//==================================================================================
+float CPlayer::GetBoostRate(void)
+{
+	// 通常の速さを超えている分が、ドリフト後の加速で増えた分
+	float fRate = (fabsf(m_fValueRot) - m_fRotationSpeed) / DRIFT_BOOST_MAX;
+
+	// 通常の速さ以下なら加速していない
+	if (fRate < 0.0f)
+	{
+		fRate = 0.0f;
+	}
+	// 最大を超えないようにする
+	else if (fRate > 1.0f)
+	{
+		fRate = 1.0f;
+	}
+
+	return fRate;
 }

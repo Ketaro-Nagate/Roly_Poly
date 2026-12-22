@@ -94,6 +94,7 @@ private:
 	int m_nMoveCount;		// 移動時間カウント
 	int m_nTurnInterval;	// ターンまでの時間
 	bool m_bTurn;			// Uターン中か
+	bool m_bCatchBGMWait;	// 捕まえた後、画面が動き出したら連れていくBGMを流すか
 	float m_fUturnRot;		// Uターン先角度
 	float m_fTurnRemain;	// 曲がり終わるまでに残っている回転量
 	SERCH_TYPE m_sType;		// 探すときの動き方

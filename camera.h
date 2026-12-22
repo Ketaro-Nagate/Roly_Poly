@@ -76,6 +76,7 @@ private:
 	D3DXVECTOR3 m_rotDest;		// 目的の角度
 	float m_fOffset;			// 対象と注視点の差
 	float m_fDriftRot;		// ドリフト中にドリフト方向へ向ける角度
+	float m_fZoomRate;		// 視点・注視点の距離に掛ける割合 (ドリフトの溜めで小さく、加速中は大きく)
 	D3DXVECTOR2 m_lookRot;		// 方向キーで見回している角度 (x:上下 / y:左右)
 	D3DXVECTOR2 m_lookSpeed;	// 見回す角度が1フレームに動く量 (慣性に使う)
 

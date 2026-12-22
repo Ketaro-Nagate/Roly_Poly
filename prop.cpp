@@ -57,6 +57,9 @@
 #define ENEMY_INTERVAL_STEP_FINE	(1)	// 敵の曲がるまでの時間をShift+A/Dで変える量 (フレーム)
 #define ENEMY_INTERVAL_DEFAULT	(120)	// 敵の曲がるまでの時間の最初の値 (フレーム)
 #define ENEMY_INTERVAL_MIN	(1)			// 敵の曲がるまでの時間の最小 (0だと割り算できない)
+#define PETAL_POWER_STEP	(10.0f)		// 花弁のバウンドの強さをA/Dで変える量 (Shift中は PETAL_POWER_STEP_FINE)
+#define PETAL_POWER_STEP_FINE	(1.0f)	// 花弁のバウンドの強さをShift+A/Dで変える量
+#define PETAL_POWER_MIN	(0.0f)			// 花弁のバウンドの強さの最小
 
 //**********************************************************************************
 // 敵のパラメータ設定の項目
@@ -241,6 +244,8 @@ CProp::CProp()
 	m_bDebugItem = false;
 	m_bDebugEnemy = false;
 	m_bEnemySetting = false;
+	m_bPetalSetting = false;
+	m_fPetalPower = PETAL_BOUNCE_POWER;
 	m_nEnemySettingCursor = ENEMY_SETTING_TYPE;
 	m_nEnemyType = CEnemyBird::STYPE_UTURN;
 	m_fEnemySpeed = ENEMY_SPEED_DEFAULT;
@@ -276,6 +281,7 @@ void CProp::Unload(void)
     m_bDebugItem = false;
     m_bDebugEnemy = false;
     m_bEnemySetting = false;
+    m_bPetalSetting = false;
     m_bGroupSelectionActive = false;
     m_vSelectedCube.clear();
     m_vSelectedBall.clear();
@@ -437,6 +443,7 @@ void CProp::LoadProp(std::istream& readfile)
         D3DXVECTOR3 pos(0.0f, 0.0f, 0.0f), rot(0.0f, 0.0f, 0.0f), size3(0.0f, 0.0f, 0.0f); // 配置位置・回転・3次元サイズ
         D3DXVECTOR2 size2(0.0f, 0.0f);  // キューブの横幅と縦幅
         float ballSize = 100.0f;        // 球の半径
+        float petalPower = PETAL_BOUNCE_POWER;	// 花弁のバウンドの強さ (書いていなければ初期値)
 
         while (std::getline(readfile, line))
         {
@@ -470,6 +477,12 @@ void CProp::LoadProp(std::istream& readfile)
                 rot.x = static_cast<float>(std::atof(values[1].c_str())); 
                 rot.y = static_cast<float>(std::atof(values[2].c_str())); 
                 rot.z = static_cast<float>(std::atof(values[3].c_str()));
+            }
+
+            // POWER: 花弁のバウンドの強さ
+            else if (isCube && values[0] == "POWER" && values.size() >= 2)
+            {
+                petalPower = static_cast<float>(std::atof(values[1].c_str()));
             }
 
             // 壁・床のサイズ項目
@@ -509,7 +522,7 @@ void CProp::LoadProp(std::istream& readfile)
             // 新形式はモデル番号から型・パス・サイズを取得して生成する。
             if (info.type != ModelInfo::MODEL_UNKNOWN)
             {
-                CreateModelByIndex(modelIndex, pos, rot);
+                CreateModelByIndex(modelIndex, pos, rot, petalPower);
             }
             // 旧形式は配置データに記録されたサイズを使って球を生成する。
             else if (isBall)
@@ -572,7 +585,7 @@ void CProp::LoadProp(std::istream& readfile)
 //==================================================================================
 // モデル番号を指定してモデルを生成
 //==================================================================================
-bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot)
+bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot, float fPetalPower)
 {
     // モデル番号が登録範囲内にある場合だけ、定義からモデル情報を取得する。
     if (modelIndex < 0 || modelIndex >= static_cast<int>(m_vModelInfo.size())) return false;
@@ -610,7 +623,7 @@ bool CProp::CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot)
     // 花弁は箱オブジェクトの一覧に入れ、削除・選択・保存・半透明化を箱と同じように扱う。
     if (info.type == PROP_MODEL_INFO::MODEL_PETAL)
     {
-        CPetal* pPetal = CPetal::Create(pos, rot, info.size, info.slope, info.path.c_str(), info.bAuto);
+        CPetal* pPetal = CPetal::Create(pos, rot, info.size, info.slope, info.path.c_str(), info.bAuto, fPetalPower);
         if (pPetal == nullptr) return false;
 
         pPetal->SetModelIdx(modelIndex);
@@ -713,8 +726,17 @@ void CProp::WriteSetData(void)
                   << "\t\tMODELNUMBER = " << m_vpCube[i]->GetModelIdx() << "\n"
                   << "\t\tPOS = " << pos.x << " " << pos.y << " " << pos.z << "\n"
                   << "\t\tROT = " << rot.x << " " << rot.y << " " << rot.z << "\n"
-                  << "\t\tSIZE = " << size.x << " " << size.y << "\n"
-                  << "\tEND_BOXOBJECT\n\n";
+                  << "\t\tSIZE = " << size.x << " " << size.y << "\n";
+
+        // 花弁のときだけ、バウンドの強さを書く
+        const int modelIdx = m_vpCube[i]->GetModelIdx();		// 配置したモデルの番号
+        if (modelIdx >= 0 && modelIdx < static_cast<int>(m_vModelInfo.size())
+            && m_vModelInfo[modelIdx].type == PROP_MODEL_INFO::MODEL_PETAL)
+        {
+            writefile << "\t\tPOWER = " << static_cast<CPetal*>(m_vpCube[i])->GetPower() << "\n";
+        }
+
+        writefile << "\tEND_BOXOBJECT\n\n";
     }
 
     //--- 壁と床の配置を保存する ---//
@@ -1573,6 +1595,54 @@ void CProp::UpdateEnemySetting(CInputKeyboard* pKey)
 }
 
 //==================================================================================
+// 花弁のバウンドの強さの設定を更新する
+// A/Dで強さを変える (Shift中は細かく)。Enterで置き、Qで位置決めに戻る
+//==================================================================================
+void CProp::UpdatePetalSetting(CInputKeyboard* pKey)
+{
+    CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
+
+    // A/Dで強さを変える
+    const int nDir = static_cast<int>(pKey->GetTrigger(DIK_D)) - static_cast<int>(pKey->GetTrigger(DIK_A));
+    const bool bFine = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);	// Shift中は細かく変える
+
+    // 入力があったときだけ値を変える
+    if (nDir != 0)
+    {
+        m_fPetalPower += (bFine ? PETAL_POWER_STEP_FINE : PETAL_POWER_STEP) * nDir;
+
+        // 小数の誤差がたまらないよう、0.1刻みにそろえる
+        m_fPetalPower = floorf(m_fPetalPower * 10.0f + 0.5f) / 10.0f;
+
+        // 最小より小さくなったら最小にする
+        if (m_fPetalPower < PETAL_POWER_MIN)
+        {
+            m_fPetalPower = PETAL_POWER_MIN;
+        }
+    }
+
+    // 操作説明と今の強さを表示する
+    pDebug->PrintDebug("[設置] 花弁の強さ設定：A/D 強さの変更(Shiftで細かく)、Enter 配置、Q 位置決めに戻る\n");
+    pDebug->PrintDebug("> バウンドの強さ : %.1f (初期値 %.1f)\n", m_fPetalPower, PETAL_BOUNCE_POWER);
+    pDebug->PrintDebug("[プレビュー] POS X:%.1f Y:%.1f Z:%.1f  ROT X:%.3f Y:%.3f Z:%.3f\n",
+        m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z, m_PlacementRot.x, m_PlacementRot.y, m_PlacementRot.z);
+
+    // Qで置かずに位置決めへ戻る
+    if (pKey->GetTrigger(DIK_Q))
+    {
+        m_bPetalSetting = false;
+        return;
+    }
+
+    // Enterで今の強さの花弁を置き、続けて次の位置を決められるようにする (強さは次も同じ値から始める)
+    if (pKey->GetTrigger(DIK_RETURN))
+    {
+        CreateModelByIndex(m_nPlacementModelIndex, m_PlacementPos, m_PlacementRot, m_fPetalPower);
+        m_bPetalSetting = false;
+    }
+}
+
+//==================================================================================
 // 複数選択範囲とグループ変形モードを更新する
 //==================================================================================
 bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
@@ -1944,6 +2014,9 @@ bool CProp::ChangePlaceMode(PLACE_MODE next, CPlayer* pPlayer)
 {
     const PLACE_MODE current = GetPlaceMode();		// 今のモード
 
+    // 花弁のバウンドの強さを設定中だったら、やめる
+    m_bPetalSetting = false;
+
     //--- 今のモードを片付ける ---//
     switch (current)
     {
@@ -2116,6 +2189,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
             m_bDebugItem = false;
             m_bDebugEnemy = false;
             m_bEnemySetting = false;
+            m_bPetalSetting = false;
             m_bGroupSelectionActive = false;
             m_vSelectedCube.clear();
             m_vSelectedBall.clear();
@@ -2210,6 +2284,13 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     if (m_bDebugDelete) return UpdateDeleteMode(pPlayer, pKey);
     // 削除範囲と重なったモデルを確認して削除する。
     // 1で前のモデル、2で次のモデルを選択する。
+    // 花弁のバウンドの強さを設定中は、そちらだけ更新する
+    if (m_bPetalSetting)
+    {
+        UpdatePetalSetting(pKey);
+        return true;
+    }
+
     // Display the active mode while the regular placement controls are in use.
     pDebug->PrintDebug("[設置] 配置モード：1/2モデル選択、R/F Y軸回転、T/G X軸回転、Y/H Z軸回転\n");
     const bool previousModel = pKey->GetTrigger(DIK_1);
@@ -2265,12 +2346,29 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
 
     // Enterを押したとき、選択中モデルを対応するProp vectorへ登録する。
     // Enterで現在のモデル番号を渡し、定義済みの型・パス・サイズで生成する。
+    // (花弁は、置く前にバウンドの強さの設定へ移る)
+    const bool bPetal = (m_vModelInfo[m_nPlacementModelIndex].type == PROP_MODEL_INFO::MODEL_PETAL);	// 選んでいるのが花弁か
     if (pKey->GetTrigger(DIK_RETURN))
     {
-        CreateModelByIndex(m_nPlacementModelIndex, m_PlacementPos, m_PlacementRot);
+        // 花弁なら、位置と向きを決めてバウンドの強さの設定へ移る
+        if (bPetal)
+        {
+            m_bPetalSetting = true;
+        }
+        // 花弁以外は、そのまま置く
+        else
+        {
+            CreateModelByIndex(m_nPlacementModelIndex, m_PlacementPos, m_PlacementRot);
+        }
     }
     pDebug->PrintDebug("[プレビュー] POS X:%.1f Y:%.1f Z:%.1f  ROT X:%.3f Y:%.3f Z:%.3f\n",
         m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z, m_PlacementRot.x, m_PlacementRot.y, m_PlacementRot.z);
+
+    // 花弁を選んでいるときは、Enterで強さの設定へ移ることと、今の強さを出す
+    if (bPetal)
+    {
+        pDebug->PrintDebug("[花弁] バウンドの強さ:%.1f (Enter で強さの設定へ)\n", m_fPetalPower);
+    }
 
     return true;
 #else

@@ -18,6 +18,7 @@
 class CLight;
 class CPlayer;
 class CProp;
+class CTutorialStep;
 
 //**********************************************************************************
 // クラス定義
@@ -42,6 +43,7 @@ private:
 	CLight* m_pLight[NUM_LIGHT];		// ライト
 	CPlayer* m_pPlayer;					// プレイヤー
 	CProp* m_pProp;						// オブジェクト配置 (床もここで生成)
+	CTutorialStep* m_pStep;				// ステップの進行 (実体はオブジェクト管理側で破棄される)
 	bool m_bOcclusion;					// カメラとプレイヤーの間のモデルを半透明にするか(F4キーで切り替え)
 
 };

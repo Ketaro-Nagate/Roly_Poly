@@ -12,6 +12,7 @@
 #include "fade.h"
 #include "manager.h"
 #include "renderer.h"
+#include "sound.h"
 
 //**********************************************************************************
 // 定数
@@ -135,6 +136,9 @@ void CFade::Update(void)
 		{
 			m_fAlpha = 0.0f;
 			m_state = STATE_NONE;
+
+			// 画面が見えきったので、待たせていた次のシーンのBGMを流す
+			SetHoldBGM(false);
 		}
 		break;
 
@@ -196,6 +200,16 @@ bool CFade::Set(CScene::MODE modeNext, TYPE type, int nFrame)
 
 	SetVtxColor();
 
+	// サウンドがあれば、画面が隠れきるのに合わせて今のBGMを消す
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->FadeOutBGM(nFrame);
+	}
+
+	// 次のシーンのBGMは、フェードが明けるまで待たせる
+	SetHoldBGM(true);
+
 	return true;
 }
 
@@ -210,6 +224,9 @@ void CFade::StartIn(TYPE type, int nFrame)
 	m_fStep = CalcStep(nFrame);
 
 	SetVtxColor();
+
+	// 次のシーンのBGMは、フェードが明けるまで待たせる
+	SetHoldBGM(true);
 }
 
 //==================================================================================
@@ -235,6 +252,23 @@ void CFade::SetVtxColor(void)
 	}
 
 	m_pVtxBuff->Unlock();
+}
+
+//==================================================================================
+// 次のシーンのBGMを待たせる・待たせていたBGMを流す (サウンドが無ければ何もしない)
+//==================================================================================
+void CFade::SetHoldBGM(bool bHold)
+{
+	CSound* pSound = CManager::GetManager()->GetSound();
+
+	// サウンドが無ければ待たせるものも無い
+	if (pSound == nullptr)
+	{
+		return;
+	}
+
+	// BGMを待たせる・待たせていたBGMを流す
+	pSound->HoldBGM(bHold);
 }
 
 //==================================================================================

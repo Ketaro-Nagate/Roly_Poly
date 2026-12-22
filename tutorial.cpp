@@ -15,6 +15,8 @@
 #include "prop.h"
 #include "input.h"
 #include "DebugProc.h"
+#include "sound.h"
+#include "tutorial_step.h"
 
 //**********************************************************************************
 // マクロ定義
@@ -29,6 +31,7 @@ CTutorial::CTutorial() :CScene(MODE_TUTORIAL)
 	memset(&m_pLight, 0, sizeof(m_pLight));
 	m_pPlayer = nullptr;
 	m_pProp = nullptr;
+	m_pStep = nullptr;
 	m_bOcclusion = true;
 }
 
@@ -50,6 +53,13 @@ HRESULT CTutorial::Init(CScene::MODE mode)
 
 	// シーンのモードを保存
 	CScene::Init(mode);
+
+	// サウンドがあれば、チュートリアルのBGMに切り替える(画面のフェードが明けてから流れる)
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->PlayBGM(CSound::LABEL_BGM_TUTORIAL);
+	}
 
 	//--- ライトの生成 ---//
 	const D3DXVECTOR3 aLightDir[NUM_LIGHT] =
@@ -83,6 +93,13 @@ HRESULT CTutorial::Init(CScene::MODE mode)
 	{
 		// プレイヤーを生成
 		m_pPlayer = CPlayer::Create();
+	}
+
+	//--- ステップの進行の生成 ---//
+	if (m_pStep == nullptr)
+	{
+		// 説明・クリア条件の確認・表示をまとめて行う
+		m_pStep = CTutorialStep::Create();
 	}
 
 	return S_OK;
@@ -122,6 +139,9 @@ void CTutorial::Uninit(void)
 	// プレイヤーの実体はオブジェクト管理側で破棄されるので、参照だけ外す
 	m_pPlayer = nullptr;
 
+	// ステップの進行の実体もオブジェクト管理側で破棄されるので、参照だけ外す
+	m_pStep = nullptr;
+
 	// オブジェクトを破棄
 	CObject::ReleaseAll();
 
@@ -158,7 +178,7 @@ void CTutorial::Update(void)
 	{
 		pDebug->PrintDebug("========== [チュートリアル] プレイモード ==========\n");
 		pDebug->PrintDebug("F1 表示切替 / F2 配置モード / F3 カメラ操作モード / F4 半透明化 (%s)\n", m_bOcclusion ? "ON" : "OFF");
-		pDebug->PrintDebug("Enter ゲームへ\n");
+		pDebug->PrintDebug("Enter ゲームへ (チュートリアルの途中でもスキップできる)\n");
 	}
 
 #ifdef _DEBUG

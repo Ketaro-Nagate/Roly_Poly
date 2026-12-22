@@ -60,6 +60,7 @@ public:
 
 private:
 	void SetVtxColor(void);				// 現在の色と透明度を頂点に反映
+	void SetHoldBGM(bool bHold);		// 次のシーンのBGMを待たせる・待たせていたBGMを流す
 	static float CalcStep(int nFrame);	// 1フレームあたりの透明度変化量
 
 	LPDIRECT3DVERTEXBUFFER9 m_pVtxBuff;	// 頂点バッファ

@@ -16,6 +16,7 @@
 #include "objectX.h"
 #include "light.h"
 #include "title_menu.h"
+#include "sound.h"
 
 //**********************************************************************************
 // マクロ定義
@@ -79,6 +80,13 @@ HRESULT CTitle::Init(CScene::MODE mode)
 
 	// シーンクラスの初期化
 	CScene::Init(mode);
+
+	// サウンドがあれば、タイトルのBGMに切り替える(画面のフェードが明けてから流れる)
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->PlayBGM(CSound::LABEL_BGM_TITLE);
+	}
 
 	// タイトルロゴを生成
 	m_pLogo = CObject2D::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, TITLE_LOGO_POS_Y, 0.0f),
@@ -181,6 +189,19 @@ void CTitle::Update(void)
 	if (m_pMenu != nullptr)
 	{
 		decide = m_pMenu->UpdateInput();
+	}
+
+	// 項目を決定したら、開始音を鳴らす(フェード中は切り替えが無視されるので鳴らさない)
+	CFade* pFadeDecide = pManager->GetFade();
+	if (decide != CTitleMenu::MENU_MAX && (pFadeDecide == nullptr || pFadeDecide->IsFading() == false))
+	{
+		CSound* pSound = pManager->GetSound();
+
+		// サウンドがあれば鳴らす
+		if (pSound != nullptr)
+		{
+			pSound->Play(CSound::LABEL_SE_START);
+		}
 	}
 
 	// 決定した項目のシーンへ切り替える(放置のランキングではなく通常の遷移)

@@ -15,13 +15,19 @@
 // サウンドの情報 (ファイル名、種類、同時に鳴らせる数)
 const CSound::SOUNDINFO CSound::m_aSoundInfo[LABEL_MAX] =
 {
-	{"data/BGM/title.wav", CATEGORY_BGM, 1},		// タイトルBGM
-	{"data/BGM/game.wav", CATEGORY_BGM, 1},			// ゲームBGM
-	{"data/BGM/ranking.wav", CATEGORY_BGM, 1},		// ランキングBGM
-	{"data/SE/decide.wav", CATEGORY_SE, 2},			// 決定音
-	{"data/SE/cursor.wav", CATEGORY_SE, 4},			// カーソル移動音
-	{"data/SE/item.wav", CATEGORY_SE, 8},			// アイテム取得音
-	{"data/SE/damage.wav", CATEGORY_SE, 4},			// 被ダメージ音
+	{"data/SOUNDS/BGM/Title_000.wav", CATEGORY_BGM, 1},		// タイトルBGM
+	{"data/SOUNDS/BGM/Tutorial.wav", CATEGORY_BGM, 1},		// チュートリアルBGM
+	{"data/SOUNDS/BGM/Game.wav", CATEGORY_BGM, 1},			// ゲームBGM
+	{"data/SOUNDS/BGM/Enemy.wav", CATEGORY_BGM, 1},			// 敵のBGM
+	{"data/SOUNDS/BGM/Enemy_catch.wav", CATEGORY_BGM, 1},	// 敵に連れていかれるBGM
+	{"data/SOUNDS/BGM/Ranking.wav", CATEGORY_BGM, 1},		// ランキングBGM
+	{"data/SOUNDS/SE/Decision_000.wav", CATEGORY_SE, 2},	// 決定音
+	{"data/SOUNDS/SE/Select_000.wav", CATEGORY_SE, 4},		// カーソル移動音
+	{"data/SOUNDS/SE/Start.wav", CATEGORY_SE, 1},			// ゲーム開始音
+	{"data/SOUNDS/SE/Enemy_Hit.wav", CATEGORY_SE, 1},		// 敵に見つかった音
+	{"data/SOUNDS/SE/Enemy_Grab.wav", CATEGORY_SE, 1},		// 敵に掴まれた音 (胸ぐらをつかむ)
+	{"data/SOUNDS/SE/Drift.wav", CATEGORY_SE, 1},			// ドリフト音 (ループ)
+	{"data/SOUNDS/SE/Drift_Boost.wav", CATEGORY_SE, 2},	// ドリフト後の加速音
 };
 
 //==================================================================================
@@ -33,7 +39,12 @@ CSound::CSound()
 	m_pMasteringVoice = nullptr;
 	m_fMasterVolume = 1.0f;
 	m_labelBGM = LABEL_MAX;
+	m_labelWaitSE = LABEL_MAX;
+	m_labelNextBGM = LABEL_MAX;
+	m_bHoldBGM = false;
+	m_labelHoldBGM = LABEL_MAX;
 	m_bPause = false;
+	m_bMute = false;
 	m_bInitCOM = false;
 
 	// 種類ごとのサブミックスボイスと音量を用意する
@@ -89,8 +100,8 @@ HRESULT CSound::Init(HWND hWnd)
 		return E_FAIL;
 	}
 
-	// 全体の音量を反映
-	m_pMasteringVoice->SetVolume(m_fMasterVolume);
+	// 全体の音量を反映 (ミュート中は無音)
+	ApplyMasterVolume();
 
 	//--- 種類ごとのサブミックスボイスの生成 ---//
 	XAUDIO2_VOICE_DETAILS details;
@@ -184,6 +195,10 @@ void CSound::Uninit(void)
 	}
 
 	m_labelBGM = LABEL_MAX;
+	m_labelWaitSE = LABEL_MAX;
+	m_labelNextBGM = LABEL_MAX;
+	m_bHoldBGM = false;
+	m_labelHoldBGM = LABEL_MAX;
 	m_bPause = false;
 }
 
@@ -192,10 +207,16 @@ void CSound::Uninit(void)
 //==================================================================================
 void CSound::Update(void)
 {
-	// 一時停止中はフェードも止めておく
-	if (m_bPause == true)
+	// (BGMは一時停止中も鳴り続けるので、一時停止中もフェードを進める)
+
+	// SEが鳴り終わるのを待っているBGMがあり、SEが鳴り終わったら、そのBGMを流す
+	if (m_labelNextBGM != LABEL_MAX && IsPlaying(m_labelWaitSE) == false)
 	{
-		return;
+		// 待ちを消してから流す (PlayBGMでも待ちは消える)
+		LABEL labelNext = m_labelNextBGM;
+		m_labelWaitSE = LABEL_MAX;
+		m_labelNextBGM = LABEL_MAX;
+		PlayBGM(labelNext);
 	}
 
 	for (int nCntSound = 0; nCntSound < (int)m_aSound.size(); nCntSound++)
@@ -313,11 +334,25 @@ HRESULT CSound::PlayBGM(LABEL label, int nFadeFrame)
 		return E_INVALIDARG;
 	}
 
+	// BGMを待たせている間は流さず、待たせるのをやめたときに流すBGMとして覚えておく
+	if (m_bHoldBGM == true)
+	{
+		// SEの後に流す予定だったBGMより、後から頼まれたこのBGMを優先する
+		m_labelWaitSE = LABEL_MAX;
+		m_labelNextBGM = LABEL_MAX;
+		m_labelHoldBGM = label;
+		return S_OK;
+	}
+
 	// 同じBGMが鳴っていれば、最初からにせずそのまま流す
 	if (label == m_labelBGM && IsPlaying(label) == true)
 	{
 		return S_OK;
 	}
+
+	// 別のBGMを流すので、SEの後に流す予定だったBGMは取り消す
+	m_labelWaitSE = LABEL_MAX;
+	m_labelNextBGM = LABEL_MAX;
 
 	// 今のBGMをフェードアウトさせる
 	FadeOutBGM(nFadeFrame);
@@ -373,6 +408,10 @@ HRESULT CSound::PlayBGM(LABEL label, int nFadeFrame)
 //==================================================================================
 void CSound::FadeOutBGM(int nFadeFrame)
 {
+	// BGMを消すので、SEの後に流す予定だったBGMも取り消す (消した後に勝手に流れないようにする)
+	m_labelWaitSE = LABEL_MAX;
+	m_labelNextBGM = LABEL_MAX;
+
 	// BGMが鳴っていなければ何もしない
 	if (m_labelBGM == LABEL_MAX)
 	{
@@ -386,6 +425,141 @@ void CSound::FadeOutBGM(int nFadeFrame)
 	if (nFadeFrame <= 0)
 	{
 		Stop(label);
+		return;
+	}
+
+	// 無音までフェードアウトさせる (無音になったらUpdateで止まる)
+	StartFade(label, 0.0f, nFadeFrame);
+}
+
+//==================================================================================
+// BGMを待たせる・待たせるのをやめる (画面のフェード中、次のBGMを流さずに待たせる)
+//==================================================================================
+void CSound::HoldBGM(bool bHold)
+{
+	// 待たせ始めるときは、やめるまでに頼まれたBGMを覚えるだけにする
+	if (bHold == true)
+	{
+		m_bHoldBGM = true;
+		return;
+	}
+
+	m_bHoldBGM = false;
+
+	// 待たせている間に頼まれたBGMがあれば、ここで流す
+	if (m_labelHoldBGM != LABEL_MAX)
+	{
+		LABEL label = m_labelHoldBGM;
+		m_labelHoldBGM = LABEL_MAX;
+		PlayBGM(label);
+	}
+}
+
+//==================================================================================
+// SEを鳴らし、鳴り終わってからBGMを流す (今のBGMはnFadeOutFrameで消える)
+//==================================================================================
+HRESULT CSound::PlayBGMAfterSE(LABEL labelSE, LABEL labelBGM, int nFadeOutFrame)
+{
+	// 範囲外のラベルは再生できないので何もしない
+	if (IsValidLabel(labelSE) == false || IsValidLabel(labelBGM) == false)
+	{
+		return E_INVALIDARG;
+	}
+
+	// そのBGMが既に流れている、またはSEの後に流す予定なら、SEを鳴らし直さない
+	if ((labelBGM == m_labelBGM && IsPlaying(labelBGM) == true) || labelBGM == m_labelNextBGM)
+	{
+		return S_OK;
+	}
+
+	// 今のBGMをフェードアウトさせて、SEが目立つようにする
+	FadeOutBGM(nFadeOutFrame);
+
+	// SEを鳴らせなければ、待たずにすぐBGMを流す
+	if (FAILED(Play(labelSE)))
+	{
+		return PlayBGM(labelBGM);
+	}
+
+	// SEが鳴り終わったらUpdateでBGMを流す
+	m_labelWaitSE = labelSE;
+	m_labelNextBGM = labelBGM;
+
+	return S_OK;
+}
+
+//==================================================================================
+// SEをループで鳴らす (鳴っていればそのまま続け、消えかけていれば元の音量に戻す)
+//==================================================================================
+HRESULT CSound::PlayLoop(LABEL label)
+{
+	// 範囲外のラベルは再生できないので何もしない
+	if (IsValidLabel(label) == false)
+	{
+		return E_INVALIDARG;
+	}
+
+	SOUNDDATA& sound = m_aSound[label];
+
+	// 読み込めていない音は再生できないので何もしない
+	if (sound.aVoice.empty() == true)
+	{
+		return E_FAIL;
+	}
+
+	// 既に鳴っていれば最初からにせず、フェードアウト中なら元の音量に戻す
+	if (IsPlaying(label) == true)
+	{
+		sound.fFadeStep = 0.0f;
+		SetFadeVolume(label, 1.0f);
+		return S_OK;
+	}
+
+	VOICE& voice = sound.aVoice[0];
+
+	// 残っている音を止めて、元の音量で鳴らす
+	StopVoice(voice);
+	sound.fFadeStep = 0.0f;
+	SetFadeVolume(label, 1.0f);
+
+	//--- 再生 ---//
+	XAUDIO2_BUFFER buffer;
+
+	// バッファの値設定 (止めるまで無限ループ)
+	memset(&buffer, 0, sizeof(XAUDIO2_BUFFER));
+	buffer.AudioBytes = (UINT32)sound.aAudio.size();
+	buffer.pAudioData = sound.aAudio.data();
+	buffer.Flags = XAUDIO2_END_OF_STREAM;
+	buffer.LoopCount = XAUDIO2_LOOP_INFINITE;
+
+	// オーディオバッファを登録して再生
+	voice.pSourceVoice->SubmitSourceBuffer(&buffer);
+	voice.pSourceVoice->Start(0);
+
+	return S_OK;
+}
+
+//==================================================================================
+// ループしているSEを止める (nFadeFrameが1以上なら、そのフレーム数で消してから止める)
+//==================================================================================
+void CSound::StopLoop(LABEL label, int nFadeFrame)
+{
+	// 範囲外のラベル、または鳴っていない音は止めるものが無い
+	if (IsValidLabel(label) == false || IsPlaying(label) == false)
+	{
+		return;
+	}
+
+	// フェードする時間が無ければ、すぐ止める
+	if (nFadeFrame <= 0)
+	{
+		Stop(label);
+		return;
+	}
+
+	// 既に無音へ向かってフェード中なら、そのまま続ける (やり直すと止まるのが遅れる)
+	if (m_aSound[label].fFadeStep < 0.0f && m_aSound[label].fFadeTarget <= 0.0f)
+	{
 		return;
 	}
 
@@ -430,6 +604,11 @@ void CSound::Stop(void)
 		// サウンドを1つずつ止める
 		Stop((LABEL)nCntSound);
 	}
+
+	// 全部止めたので、SEの後に流す予定だったBGMと待たせているBGMも取り消す
+	m_labelWaitSE = LABEL_MAX;
+	m_labelNextBGM = LABEL_MAX;
+	m_labelHoldBGM = LABEL_MAX;
 }
 
 //==================================================================================
@@ -456,7 +635,7 @@ bool CSound::IsPlaying(LABEL label)
 }
 
 //==================================================================================
-// 一時停止 (鳴っている音を全て、続きから再開できるように止める)
+// 一時停止 (鳴っているSEを、続きから再開できるように止める。BGMは止めずに流し続ける)
 //==================================================================================
 void CSound::Pause(void)
 {
@@ -466,9 +645,15 @@ void CSound::Pause(void)
 		return;
 	}
 
-	for (SOUNDDATA& sound : m_aSound)
+	for (int nCntSound = 0; nCntSound < (int)m_aSound.size(); nCntSound++)
 	{
-		for (VOICE& voice : sound.aVoice)
+		// BGMはポーズ中も流しておくので止めない
+		if (m_aSoundInfo[nCntSound].category == CATEGORY_BGM)
+		{
+			continue;
+		}
+
+		for (VOICE& voice : m_aSound[nCntSound].aVoice)
 		{
 			// 鳴っているボイスだけ止めて、再開できるように覚えておく
 			if (IsVoicePlaying(voice) == true)
@@ -510,6 +695,52 @@ void CSound::Resume(void)
 }
 
 //==================================================================================
+// 一時停止を捨てる (一時停止で止めた音は消し、一時停止中に鳴らした音は残す)
+//==================================================================================
+void CSound::DiscardPause(void)
+{
+	// 一時停止中でなければ何もしない
+	if (m_bPause == false)
+	{
+		return;
+	}
+
+	for (int nCntSound = 0; nCntSound < (int)m_aSound.size(); nCntSound++)
+	{
+		SOUNDDATA& sound = m_aSound[nCntSound];
+		bool bStop = false;
+
+		for (VOICE& voice : sound.aVoice)
+		{
+			// 一時停止で止めたボイスだけ消す
+			if (voice.bPause == true)
+			{
+				StopVoice(voice);
+				bStop = true;
+			}
+		}
+
+		// 消した音がもう鳴っていなければ、フェードを終える
+		if (bStop == true && IsPlaying((LABEL)nCntSound) == false)
+		{
+			sound.fFadeStep = 0.0f;
+
+			// 消したのが今のBGMなら、BGMは鳴っていない状態にする
+			if (nCntSound == m_labelBGM)
+			{
+				m_labelBGM = LABEL_MAX;
+			}
+		}
+	}
+
+	// 止めた音の後に流す予定だったBGMも取り消す
+	m_labelWaitSE = LABEL_MAX;
+	m_labelNextBGM = LABEL_MAX;
+
+	m_bPause = false;
+}
+
+//==================================================================================
 // 全体の音量設定
 //==================================================================================
 void CSound::SetMasterVolume(float fVolume)
@@ -519,8 +750,34 @@ void CSound::SetMasterVolume(float fVolume)
 	// マスターボイスがあれば音量を反映 (無ければInitで反映される)
 	if (m_pMasteringVoice != nullptr)
 	{
-		m_pMasteringVoice->SetVolume(m_fMasterVolume);
+		ApplyMasterVolume();
 	}
+}
+
+//==================================================================================
+// ミュートの設定 (ミュート中も音は鳴り続けていて、解除すると続きが聞こえる)
+//==================================================================================
+void CSound::SetMute(bool bMute)
+{
+	m_bMute = bMute;
+
+	// マスターボイスに反映 (無ければInitで反映される)
+	ApplyMasterVolume();
+}
+
+//==================================================================================
+// マスターボイスに音量を反映 (ミュート中は無音にする)
+//==================================================================================
+void CSound::ApplyMasterVolume(void)
+{
+	// マスターボイスが無ければ反映できない
+	if (m_pMasteringVoice == nullptr)
+	{
+		return;
+	}
+
+	// ミュート中は無音、そうでなければ全体の音量にする
+	m_pMasteringVoice->SetVolume(m_bMute ? 0.0f : m_fMasterVolume);
 }
 
 //==================================================================================

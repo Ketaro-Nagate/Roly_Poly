@@ -13,6 +13,7 @@
 #include "renderer.h"
 #include "texture.h"
 #include "input.h"
+#include "sound.h"
 
 //**********************************************************************************
 // 定数
@@ -206,10 +207,18 @@ CPause::MENU CPause::Update(void)
 		m_nSelect = (m_nSelect + 1) % MENU_MAX;
 	}
 
+	CSound* pSound = CManager::GetManager()->GetSound();
+
 	// 選択が変わったら、新しいボタンの拡縮を最初から始める
 	if (m_nSelect != nSelectOld)
 	{
 		m_nCntAnim = 0;
+
+		// サウンドがあれば、カーソル移動音を鳴らす
+		if (pSound != nullptr)
+		{
+			pSound->Play(CSound::LABEL_SE_SELECT);
+		}
 	}
 	else
 	{
@@ -222,6 +231,12 @@ CPause::MENU CPause::Update(void)
 	// Enterで選択中の項目を決定する
 	if (pKey->GetTrigger(DIK_RETURN))
 	{
+		// サウンドがあれば、決定音を鳴らす
+		if (pSound != nullptr)
+		{
+			pSound->Play(CSound::LABEL_SE_DECISION);
+		}
+
 		return (MENU)m_nSelect;
 	}
 

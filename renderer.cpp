@@ -12,10 +12,17 @@
 #include "object2D.h"
 #include "DebugProc.h"
 #include "manager.h"
+#include "scene.h"
+#include "player.h"
 
 //**********************************************************************************
-// 
+// マクロ定義
 //**********************************************************************************
+#define BLUR_NUM		(6)			// 加速中のぼかしで、拡大して重ねる画面の枚数 (多いほどなめらかだが重い)
+#define BLUR_ZOOM		(0.025f)	// 加速が最大のとき、重ねる画面を1枚ごとに拡大する割合 (大きいほど強く流れる)
+#define BLUR_ALPHA		(0.9f)		// ぼかしの濃さ (1.0で重ねた画面を均等に混ぜる)
+#define BLUR_INNER		(0.35f)		// 画面の中心の、ぼかさない範囲の大きさ (画面に対する割合)
+#define BLUR_MIN_RATE	(0.01f)		// これより弱いぼかしは描かない
 
 //**********************************************************************************
 //グローバル変数
@@ -302,8 +309,23 @@ void CRenderer::Draw(void)
 		pZBuffDef->Release();
 	}
 
-		// ポリゴン描画
-		CObject::DrawAll();
+		// ドリフト後の加速中の、画面の周りのぼかしの強さ
+		float fBlur = GetSpeedBlurRate();
+
+		// ぼかすときは、3Dを一度テクスチャに描いてから、拡大して重ねて画面に描く (描く先が作れていなければぼかさない)
+		if (fBlur > BLUR_MIN_RATE && m_pTextureMT != NULL && m_pRenderMT != NULL && m_pZBuffMT != NULL)
+		{
+			// 3Dをぼかして描く
+			DrawSpeedBlur(fBlur);
+
+			// UIはぼかさないよう、ぼかした画面の上に描く
+			CObject::DrawAll(false, true);
+		}
+		else
+		{
+			// ポリゴン描画
+			CObject::DrawAll();
+		}
 
 		// ポーズ中ならポーズメニューを描画(フェードより下に重ねる)
 		if (pManager->GetPause() == true && pManager->GetPauseMenu() != nullptr)
@@ -390,4 +412,156 @@ void CRenderer::ChangeTarget(D3DXVECTOR3 posV, D3DXVECTOR3 posR, D3DXVECTOR3 vec
 void CRenderer::GameStop(void)
 {
 	m_bGameStop ^= true;
+}
+
+//==================================================================================
+// 加速中のぼかしに使う頂点を設定 (fX, fY:画面の角の向き(-1か1) / fScale:画面に対する大きさ / fZoom:画面の拡大率)
+//==================================================================================
+static void SetBlurVertex(VERTEX_2D* pVtx, float fX, float fY, float fScale, float fZoom, int nAlpha)
+{
+	// 画面の中心から角の向きへ、大きさの分だけ離した位置 (ピクセルの中心に合わせて0.5ずらす)
+	pVtx->pos.x = (float)SCREEN_WIDTH * 0.5f * (1.0f + fX * fScale) - 0.5f;
+	pVtx->pos.y = (float)SCREEN_HEIGHT * 0.5f * (1.0f + fY * fScale) - 0.5f;
+	pVtx->pos.z = 0.0f;
+	pVtx->rhw = 1.0f;
+
+	// 色は変えず、濃さだけ決める
+	pVtx->col = D3DCOLOR_RGBA(255, 255, 255, nAlpha);
+
+	// 拡大率の分だけ中心寄りの場所を貼ると、画面が中心から外へ引き伸ばされる
+	pVtx->tex.x = 0.5f + 0.5f * fX * fScale / fZoom;
+	pVtx->tex.y = 0.5f + 0.5f * fY * fScale / fZoom;
+}
+
+//==================================================================================
+// ドリフト後の加速中の、画面のぼかしの強さ (プレイヤーがいなければ0)
+//==================================================================================
+float CRenderer::GetSpeedBlurRate(void)
+{
+	CScene* pScene = CManager::GetManager()->GetScene();
+
+	// シーンが無ければぼかさない
+	if (pScene == nullptr)
+	{
+		return 0.0f;
+	}
+
+	CPlayer* pPlayer = pScene->GetPlayer();
+
+	// プレイヤーがいないシーン (タイトルなど) ではぼかさない
+	if (pPlayer == nullptr)
+	{
+		return 0.0f;
+	}
+
+	// 加速が残っている割合をそのままぼかしの強さにする
+	return pPlayer->GetBoostRate();
+}
+
+//==================================================================================
+// 3Dを、画面の周りがぼやけるように描く (中心から外へ拡大した画面を何枚か重ねる)
+//==================================================================================
+void CRenderer::DrawSpeedBlur(float fRate)
+{
+	LPDIRECT3DSURFACE9 pRenderDef = NULL, pZBuffDef = NULL;
+	D3DVIEWPORT9 viewportDef;
+
+	//--- 3Dをテクスチャに描く ---//
+	// 今の描く先 (画面) を覚えておく
+	m_pD3DDevice->GetRenderTarget(0, &pRenderDef);
+	m_pD3DDevice->GetDepthStencilSurface(&pZBuffDef);
+	m_pD3DDevice->GetViewport(&viewportDef);
+
+	// 描く先をテクスチャにして、画面と同じ空の色で消す
+	m_pD3DDevice->SetRenderTarget(0, m_pRenderMT);
+	m_pD3DDevice->SetDepthStencilSurface(m_pZBuffMT);
+	m_pD3DDevice->SetViewport(&m_viewportMT);
+	m_pD3DDevice->Clear(0, NULL, (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER), D3DCOLOR_RGBA(173, 216, 230, 255), 1.0f, 0);
+
+	// 3Dだけ描く (UIは後で、ぼかさずに描く)
+	CObject::DrawAll(true, false);
+
+	// 描く先を画面に戻す
+	m_pD3DDevice->SetRenderTarget(0, pRenderDef);
+	m_pD3DDevice->SetDepthStencilSurface(pZBuffDef);
+	m_pD3DDevice->SetViewport(&viewportDef);
+
+	// GetRenderTarget で取得したCOM参照を返す
+	if (pRenderDef != NULL)
+	{
+		pRenderDef->Release();
+	}
+
+	// GetDepthStencilSurface で取得したCOM参照を返す
+	if (pZBuffDef != NULL)
+	{
+		pZBuffDef->Release();
+	}
+
+	//--- テクスチャを画面に貼る ---//
+	// 変える設定を、後で戻せるように覚えておく
+	DWORD dwZEnable, dwAlphaBlend, dwCullMode, dwAlphaOp, dwAddressU, dwAddressV;
+	m_pD3DDevice->GetRenderState(D3DRS_ZENABLE, &dwZEnable);
+	m_pD3DDevice->GetRenderState(D3DRS_ALPHABLENDENABLE, &dwAlphaBlend);
+	m_pD3DDevice->GetRenderState(D3DRS_CULLMODE, &dwCullMode);
+	m_pD3DDevice->GetTextureStageState(0, D3DTSS_ALPHAOP, &dwAlphaOp);
+	m_pD3DDevice->GetSamplerState(0, D3DSAMP_ADDRESSU, &dwAddressU);
+	m_pD3DDevice->GetSamplerState(0, D3DSAMP_ADDRESSV, &dwAddressV);
+
+	// 奥行きは使わず、裏表も気にせず描く。濃さは頂点の色だけで決め、画面の端は反対側を貼らないよう止める
+	m_pD3DDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
+	m_pD3DDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	m_pD3DDevice->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+
+	// 3Dを描いたテクスチャを、2Dの頂点で貼る
+	m_pD3DDevice->SetTexture(0, m_pTextureMT);
+	m_pD3DDevice->SetFVF(FVF_VERTEX_2D);
+
+	// 元の画面をそのまま描く (透けないよう、混ぜずに上書きする)
+	VERTEX_2D aBase[4];
+	SetBlurVertex(&aBase[0], -1.0f, -1.0f, 1.0f, 1.0f, 255);
+	SetBlurVertex(&aBase[1], 1.0f, -1.0f, 1.0f, 1.0f, 255);
+	SetBlurVertex(&aBase[2], -1.0f, 1.0f, 1.0f, 1.0f, 255);
+	SetBlurVertex(&aBase[3], 1.0f, 1.0f, 1.0f, 1.0f, 255);
+	m_pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	m_pD3DDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, aBase, sizeof(VERTEX_2D));
+
+	// 拡大した画面を、中心を空けた枠の形で重ねる (中心は透明、外側ほど濃くして、周りだけぼかす)
+	m_pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+
+	for (int nCnt = 1; nCnt <= BLUR_NUM; nCnt++)
+	{
+		// 後に重ねるほど大きく拡大する
+		float fZoom = 1.0f + BLUR_ZOOM * fRate * (float)nCnt;
+
+		// n枚目を 1/(n+1) の濃さで重ねると、重ねた全部がほぼ同じ割合で混ざる
+		int nAlpha = (int)(255.0f * BLUR_ALPHA * fRate / (float)(nCnt + 1));
+
+		// 外側の角と内側の角を交互に並べ、左上→右上→右下→左下→左上と一周させる
+		VERTEX_2D aRing[10];
+		const float aCornerX[4] = { -1.0f, 1.0f, 1.0f, -1.0f };
+		const float aCornerY[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
+
+		for (int nCorner = 0; nCorner < 5; nCorner++)
+		{
+			int nIdx = nCorner % 4;		// 最後は最初の角に戻る
+
+			SetBlurVertex(&aRing[nCorner * 2], aCornerX[nIdx], aCornerY[nIdx], 1.0f, fZoom, nAlpha);			// 外側 (濃い)
+			SetBlurVertex(&aRing[nCorner * 2 + 1], aCornerX[nIdx], aCornerY[nIdx], BLUR_INNER, fZoom, 0);		// 内側 (透明)
+		}
+
+		// 枠を描く
+		m_pD3DDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 8, aRing, sizeof(VERTEX_2D));
+	}
+
+	// テクスチャを外して、変えた設定を元に戻す
+	m_pD3DDevice->SetTexture(0, NULL);
+	m_pD3DDevice->SetRenderState(D3DRS_ZENABLE, dwZEnable);
+	m_pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, dwAlphaBlend);
+	m_pD3DDevice->SetRenderState(D3DRS_CULLMODE, dwCullMode);
+	m_pD3DDevice->SetTextureStageState(0, D3DTSS_ALPHAOP, dwAlphaOp);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSU, dwAddressU);
+	m_pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSV, dwAddressV);
 }

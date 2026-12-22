@@ -44,6 +44,10 @@
 #define DRIFT_CAM_ROT		(0.15f)			// ドリフト中、プレイヤーの進みたい向きよりさらにドリフト方向へ向ける角度
 #define DRIFT_CAM_FOLLOW	(0.05f)			// ドリフトの角度へ近づく速さ (小さいほどゆっくり)
 
+#define DRIFT_ZOOM_STEP		(0.06f)			// ドリフトの溜めが1段階進むごとに、プレイヤーへ寄せる距離の割合 (3段階で18%寄る)
+#define BOOST_ZOOM_OUT		(0.25f)			// ドリフト後の加速が最大のとき、プレイヤーから離す距離の割合
+#define ZOOM_FOLLOW			(0.06f)			// 寄せる・離す距離が目標に近づく速さ (小さいほどゆっくり)
+
 #define LOOK_MAX_ROTY		(0.6f)			// ←→で左右に見回せる最大の角度
 #define LOOK_MAX_ROTX		(0.25f)			// ↑↓で上下に見回せる最大の角度
 #define LOOK_ACCEL			(0.004f)		// 見回す速さが1フレームに増える・減る量 (小さいほど重い動き)
@@ -110,6 +114,7 @@ CCamera::CCamera()
 	m_fPTRot = 0.0f;
 	m_fOffset = CAM_OFSET;
 	m_fDriftRot = 0.0f;
+	m_fZoomRate = 1.0f;
 	ResetLook();
 
 	m_bControl = false;
@@ -150,6 +155,7 @@ void CCamera::Init(void)
 	m_vecU = D3DXVECTOR3(0.0f, 1.0f, 0.0f);		//上方向ベクトル
 	m_fOffset = CAM_OFSET;
 	m_fDriftRot = 0.0f;
+	m_fZoomRate = 1.0f;
 	ResetLook();
 }
 
@@ -289,6 +295,7 @@ void CCamera::ResetCamera(void)
 	m_bControl = false;
 	m_PRDistance = PR_DISTANCE;
 	m_fDriftRot = 0.0f;
+	m_fZoomRate = 1.0f;
 	ResetLook();
 }
 
@@ -327,6 +334,16 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 	// 急に振れないよう、少しずつ近づける
 	m_fDriftRot += (fDriftRotDest - m_fDriftRot) * DRIFT_CAM_FOLLOW;
 
+	//--- ドリフトの溜めで寄せ、ドリフト後の加速中は離す ---//
+	// 溜め段階ごとに少しずつ寄せ、加速が残っている分だけ離す
+	float fZoomDest = 1.0f - DRIFT_ZOOM_STEP * (float)pPlayer->GetDriftStage() + BOOST_ZOOM_OUT * pPlayer->GetBoostRate();
+
+	// 段階が変わったときに画面が跳ねないよう、少しずつ近づける
+	m_fZoomRate += (fZoomDest - m_fZoomRate) * ZOOM_FOLLOW;
+
+	// 今の視点・注視点の距離
+	float fDistance = m_PRDistance * m_fZoomRate;
+
 	// 実際に見る向き (プレイヤーの後ろに回る判定には使わないよう、m_rotとは分ける)
 	// 方向キーで見回している分もここで足す (プレイヤーの向きやドリフトの加速には影響させない)
 	float fViewRot = m_rot.y + m_fDriftRot + m_lookRot.y;
@@ -345,9 +362,9 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 
 	//--- 視点をプレイヤーの後ろ・上に設定する ---//
 	// 上を見ているときは視点を下げ、下を見ているときは視点を上げる
-	m_posVDest.x = pPPos.x - sinf(fViewRot) * m_PRDistance;
-	m_posVDest.z = pPPos.z - cosf(fViewRot) * m_PRDistance;
-	m_posVDest.y = pPPos.y + sinf(m_rot.x - m_lookRot.x) * m_PRDistance;
+	m_posVDest.x = pPPos.x - sinf(fViewRot) * fDistance;
+	m_posVDest.z = pPPos.z - cosf(fViewRot) * fDistance;
+	m_posVDest.y = pPPos.y + sinf(m_rot.x - m_lookRot.x) * fDistance;
 
 	// 視点慣性
 	m_posV.x += (m_posVDest.x - m_posV.x) * 0.9f;

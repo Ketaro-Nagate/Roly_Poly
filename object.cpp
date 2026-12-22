@@ -146,9 +146,9 @@ void CObject::UpdateAll(void)
 }
 
 //==================================================================================
-// 全オブジェクトの描画
+// 全オブジェクトの描画 (b3D:3Dを描くか / bUI:UIを描くか。画面効果の間にUIだけ後から描くときに分ける)
 //==================================================================================
-void CObject::DrawAll(void)
+void CObject::DrawAll(bool b3D, bool bUI)
 {
 	CManager* pManager = CManager::GetManager();
 	CCamera* pCamera = pManager->GetCamera();
@@ -162,6 +162,12 @@ void CObject::DrawAll(void)
 	{
 		const int nStart = (nPass < 2) ? 0 : PRIORITY_UI;				// このパスで描く最初の優先順位
 		const int nEnd = (nPass < 2) ? PRIORITY_UI : MAX_OBJPRIORITY;	// このパスで描く優先順位の終わり (含まない)
+
+		// 描かないと言われた方 (3DかUI) のパスは飛ばす
+		if ((nPass < 2 && b3D == false) || (nPass == 2 && bUI == false))
+		{
+			continue;
+		}
 
 		for (int nCntPriority = nStart; nCntPriority < nEnd; nCntPriority++)
 		{

@@ -29,6 +29,9 @@ public:
 
 	void GameStop(void);
 
+	float GetSpeedBlurRate(void);			// ドリフト後の加速中の、画面のぼかしの強さ
+	void DrawSpeedBlur(float fRate);		// 3Dを、画面の周りがぼやけるように描く
+
 private:
 	LPDIRECT3D9	m_pD3D ;					//Direct3Dオブジェクトへのポインタ
 	LPDIRECT3DDEVICE9 m_pD3DDevice;			//Direct3Dデバイスへのポインタ
