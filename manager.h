@@ -32,6 +32,7 @@ class CRenderer;
 class CInputKeyboard;
 class CDebugProc;
 class CInputMouse;
+class CInputJoypad;
 class CObject3D;
 class CObjectX;
 class CObject2D;
@@ -55,6 +56,7 @@ public:
 	CInputKeyboard* GetInputKeyboard(void);
 	static CManager* GetManager(void);
 	CInputMouse* GetInputMouse(void);
+	CInputJoypad* GetInputJoypad(void);
 	CDebugProc* GetDebugProc(void);
 	CScene* GetScene(void) { return m_pScene; }
 	CCamera* GetCamera(void) { return m_pCamera; }
@@ -89,6 +91,7 @@ private:
 	CRenderer* m_pRenderer;				// レンダラーインスタンスへのポインタ
 	CInputKeyboard* m_pInputKeyboard;	// キーボードインスタンスへのポインタ
 	CInputMouse* m_pInputMouse;			// マウスインスタンスへのポインタ
+	CInputJoypad* m_pInputJoypad;		// ジョイパッドインスタンスへのポインタ
 	CDebugProc* m_pDebugProc;			// デバッグ表示
 	CCamera* m_pCamera;					// カメラ
 	CTexture* m_pTexture;				// テクスチャ管理

@@ -28,6 +28,7 @@ const CSound::SOUNDINFO CSound::m_aSoundInfo[LABEL_MAX] =
 	{"data/SOUNDS/SE/Enemy_Grab.wav", CATEGORY_SE, 1},		// 敵に掴まれた音 (胸ぐらをつかむ)
 	{"data/SOUNDS/SE/Drift.wav", CATEGORY_SE, 1},			// ドリフト音 (ループ)
 	{"data/SOUNDS/SE/Drift_Boost.wav", CATEGORY_SE, 2},	// ドリフト後の加速音
+	{"data/SOUNDS/SE/Petal_Jump.wav", CATEGORY_SE, 2},		// 花弁でジャンプする音
 };
 
 //==================================================================================

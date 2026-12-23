@@ -193,16 +193,17 @@ void CPause::Uninit(void)
 CPause::MENU CPause::Update(void)
 {
 	CInputKeyboard* pKey = CManager::GetManager()->GetInputKeyboard();
+	CInputJoypad* pPad = CManager::GetManager()->GetInputJoypad();
 	int nSelectOld = m_nSelect;
 
-	// Wで上の項目へ(一番上なら一番下へ回り込む)
-	if (pKey->GetTrigger(DIK_W))
+	// W・パッドの上で上の項目へ(一番上なら一番下へ回り込む)
+	if (pKey->GetTrigger(DIK_W) || (pPad != nullptr && pPad->IsMenuUp()))
 	{
 		m_nSelect = (m_nSelect + MENU_MAX - 1) % MENU_MAX;
 	}
 
-	// Sで下の項目へ(一番下なら一番上へ回り込む)
-	if (pKey->GetTrigger(DIK_S))
+	// S・パッドの下で下の項目へ(一番下なら一番上へ回り込む)
+	if (pKey->GetTrigger(DIK_S) || (pPad != nullptr && pPad->IsMenuDown()))
 	{
 		m_nSelect = (m_nSelect + 1) % MENU_MAX;
 	}
@@ -228,8 +229,8 @@ CPause::MENU CPause::Update(void)
 	// 選択状態を見た目に反映
 	SetVtx();
 
-	// Enterで選択中の項目を決定する
-	if (pKey->GetTrigger(DIK_RETURN))
+	// Enter・パッドのAで選択中の項目を決定する
+	if (pKey->GetTrigger(DIK_RETURN) || (pPad != nullptr && pPad->GetTrigger(JOYKEY_A)))
 	{
 		// サウンドがあれば、決定音を鳴らす
 		if (pSound != nullptr)

@@ -222,8 +222,10 @@ void CTitle::Update(void)
 	}
 
 	//--- 放置でランキングを見せる ---//
-	// 何かキーが押されていれば、放置時間を数え直す
-	if (IsAnyKeyPress(pKey))
+	CInputJoypad* pPad = pManager->GetInputJoypad();
+
+	// 何かキーが押されているかパッドが操作されていれば、放置時間を数え直す
+	if (IsAnyKeyPress(pKey) || (pPad != nullptr && pPad->IsAnyInput()))
 	{
 		m_nCntIdle = 0;
 	}

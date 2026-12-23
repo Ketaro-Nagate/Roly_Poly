@@ -160,6 +160,7 @@ void CTutorial::Update(void)
 {
 	CManager* pManager = CManager::GetManager();
 	CInputKeyboard* pKey = pManager->GetInputKeyboard();
+	CInputJoypad* pPad = pManager->GetInputJoypad();
 	CDebugProc* pDebug = pManager->GetDebugProc();
 	CCamera* pCamera = pManager->GetCamera();
 
@@ -178,7 +179,7 @@ void CTutorial::Update(void)
 	{
 		pDebug->PrintDebug("========== [チュートリアル] プレイモード ==========\n");
 		pDebug->PrintDebug("F1 表示切替 / F2 配置モード / F3 カメラ操作モード / F4 半透明化 (%s)\n", m_bOcclusion ? "ON" : "OFF");
-		pDebug->PrintDebug("Enter ゲームへ (チュートリアルの途中でもスキップできる)\n");
+		pDebug->PrintDebug("Enter・パッドのSTART ゲームへ (チュートリアルの途中でもスキップできる)\n");
 	}
 
 #ifdef _DEBUG
@@ -202,8 +203,8 @@ void CTutorial::Update(void)
 		m_pProp->UpdateOcclusion(pCamera->GetPosV(), m_pPlayer->GetPos(), m_bOcclusion);
 	}
 
-	// 配置モード外でEnterを押したらゲームへ進む
-	if (!bPlacementMode && pKey->GetTrigger(DIK_RETURN))
+	// 配置モード外でEnter(パッドはSTART。Aはブレーキに使う)を押したらゲームへ進む
+	if (!bPlacementMode && (pKey->GetTrigger(DIK_RETURN) || (pPad != nullptr && pPad->GetTrigger(JOYKEY_START))))
 	{
 		pManager->SetMode(MODE_GAME);
 	}

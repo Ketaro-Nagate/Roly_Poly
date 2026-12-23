@@ -123,6 +123,8 @@ private:
 	bool m_bLanding;					// 地面に立っているか (このフレームの判定に使う)
 	bool m_bLandingNext;				// 床や足場から届いた着地の知らせ (次の更新でm_bLandingへ移す)
 	bool m_bLaunchAir;					// 花弁などに飛ばされて、まだ着地していないか
+	bool m_bLaunchLock;			// 花弁に飛ばされて、着地するまでWで進めない状態か
+	bool m_bLaunchUp;			// 最後に飛ばされたのがほぼ真上で、まだ着地していないか
 	D3DXVECTOR3 m_moveLaunch;			// 花弁などに飛ばされた横の勢い (転がる移動とは別に足す)
 	int m_nCntDriftBoost;				// ドリフト後の加速を出した回数
 	int m_nCntBounce;					// 花弁などで飛ばされた回数

@@ -27,6 +27,7 @@
 #define IPADDRESS			("127.0.0.1")		// ランキング接続先のIPアドレス
 #define PORTNUMBER			(22333)				// ポート番号
 #define RANKING_DEMO_TIME	(60 * 4)			// タイトルから放置で来た時、タイトルへ戻るまでのフレーム数(4秒)
+#define NEW_RECORD_BLINK	(15)				// 今回のスコアの赤と白を切り替える間隔(フレーム数)
 
 //==================================================================================
 // コンストラクタ
@@ -38,6 +39,8 @@ CRanking::CRanking() :CScene(MODE_RANKING)
 	m_pProp = nullptr;
 	m_bDemo = false;
 	m_nCntDemo = 0;
+	m_nNewRank = -1;
+	m_nCntBlink = 0;
 }
 
 //==================================================================================
@@ -80,7 +83,7 @@ HRESULT CRanking::Init(CScene::MODE mode)
 #endif // 0
 
 	CTexture* pTex = CManager::GetManager()->GetTexture();			// テクスチャへのポインタ
-																																	
+
 	// 背景の生成
 	if (m_pBg == nullptr)
 	{
@@ -111,6 +114,9 @@ HRESULT CRanking::Init(CScene::MODE mode)
 						5));								// 桁数
 	}
 
+	// "RANKING"の文字を表示
+	CObject2D* pRanking = CObject2D::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT * 0.1f, 0.0f), SCREEN_WIDTH * 0.5f, SCREEN_HEIGHT * 0.3f);
+	pRanking->BindTexture(pTex->GetAddress(CTexture::TEX_THE_RANKING));
 
 	// タイトルで放置されて来たかを受け取る
 	m_bDemo = CManager::GetManager()->IsRankingDemo();
@@ -166,10 +172,14 @@ void CRanking::Uninit(void)
 //==================================================================================
 void CRanking::Update(void)
 {
-	CInputKeyboard* pKey = CManager::GetManager()->GetInputKeyboard();	// キーボード取得
+	// ランキング入りした今回のスコアを点滅させる
+	UpdateNewRecord();
 
-	// Enterでタイトルへ戻る
-	if (pKey->GetTrigger(DIK_RETURN))
+	CInputKeyboard* pKey = CManager::GetManager()->GetInputKeyboard();	// キーボード取得
+	CInputJoypad* pPad = CManager::GetManager()->GetInputJoypad();		// パッド取得
+
+	// Enter・パッドのAでタイトルへ戻る
+	if (pKey->GetTrigger(DIK_RETURN) || (pPad != nullptr && pPad->GetTrigger(JOYKEY_A)))
 	{
 		// タイトル画面へ切り替える
 		CManager::GetManager()->SetMode(CScene::MODE_TITLE);
@@ -186,6 +196,25 @@ void CRanking::Update(void)
 			CManager::GetManager()->SetMode(CScene::MODE_TITLE);
 		}
 	}
+}
+
+//==================================================================================
+// ランキング入りした今回のスコアの点滅
+//==================================================================================
+void CRanking::UpdateNewRecord(void)
+{
+	// ランク外や、タイトルから放置で来た時は点滅させない
+	if (m_nNewRank < 0 || m_nNewRank >= (int)m_vpScore.size())
+	{
+		return;
+	}
+
+	// 一定間隔で赤と白を交互に切り替える(最初は赤)
+	bool bRed = (m_nCntBlink / NEW_RECORD_BLINK) % 2 == 0;
+	m_vpScore[m_nNewRank]->SetColor(bRed ? RED : WHITE);
+
+	// カウンターを進め、赤白1回分が終わったら最初に戻す
+	m_nCntBlink = (m_nCntBlink + 1) % (NEW_RECORD_BLINK * 2);
 }
 
 //==================================================================================
@@ -221,6 +250,16 @@ void CRanking::WriteRankingData(int nRankingData, bool bAddScore)
 	// 最新の値もソートに組み込む(表示だけの時は組み込まない)
 	if (bAddScore == true)
 	{
+		// 今回のスコア以上の記録を数えて、入る順位を求める(同点なら前からある記録が上)
+		int nRank = (int)std::count_if(vFiledata.begin(), vFiledata.end(),
+			[nRankingData](int nScore) { return nScore >= nRankingData; });
+
+		// 表示枠の中に入っていれば、点滅させる順位として覚えておく
+		if (nRank < (int)m_vpScore.size())
+		{
+			m_nNewRank = nRank;
+		}
+
 		vFiledata.push_back(nRankingData);
 	}
 

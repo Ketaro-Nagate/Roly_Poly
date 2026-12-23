@@ -440,6 +440,21 @@ void CCamera::LookAround(CInputKeyboard* pKey)
 		lookDest.x -= LOOK_MAX_ROTX;
 	}
 
+	CInputJoypad* pPad = CManager::GetManager()->GetInputJoypad();
+
+	// パッドがあれば、右スティックを倒した分だけ見回す
+	if (pPad != nullptr)
+	{
+		const D3DXVECTOR2 stick = pPad->GetRightStick();		// 右スティックの傾き
+
+		lookDest.y += LOOK_MAX_ROTY * stick.x;
+		lookDest.x += LOOK_MAX_ROTX * stick.y;
+
+		// 方向キーと合わせても、見回せる最大の角度を超えないようにする
+		lookDest.y = max(-LOOK_MAX_ROTY, min(LOOK_MAX_ROTY, lookDest.y));
+		lookDest.x = max(-LOOK_MAX_ROTX, min(LOOK_MAX_ROTX, lookDest.x));
+	}
+
 	// 慣性をつけて目標の角度へ動かす (動き出しと止まり際がなめらかになる)
 	MoveWithInertia(&m_lookRot.x, &m_lookSpeed.x, lookDest.x, LOOK_ACCEL, LOOK_MAX_SPEED);
 	MoveWithInertia(&m_lookRot.y, &m_lookSpeed.y, lookDest.y, LOOK_ACCEL, LOOK_MAX_SPEED);

@@ -41,6 +41,7 @@ CManager::CManager()
 	m_nHitStop = 0;
 	m_pDebugProc = nullptr;
 	m_pInputMouse = nullptr;
+	m_pInputJoypad = nullptr;
 	m_pCamera = nullptr;
 	m_pScene = nullptr;
 	m_pTexture = nullptr;
@@ -101,6 +102,8 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		m_pTexture->Register("data\\TEXTURE\\number001.png");
 		m_pTexture->Register("data\\TEXTURE\\FindUI.png");				// 敵に見つかったときの「！」
 		m_pTexture->Register("data\\TEXTURE\\spark.png");				// 火花
+		m_pTexture->Register("data\\TEXTURE\\RANKING.png");				// "RANKING"の文字
+		m_pTexture->Register("data\\TEXTURE\\COMBO!.png");				// "COMBO!"の文字
 	}
 
 	//--- サウンドインスタンス生成・初期化 ---//
@@ -141,6 +144,16 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		{
 			return E_FAIL;
 		}
+	}
+
+	//--- ジョイパッドインスタンス生成・初期化 ---//
+	if (m_pInputJoypad == nullptr)
+	{
+		// ジョイパッド入力を生成
+		m_pInputJoypad = new CInputJoypad;
+
+		// ジョイパッドの初期化(未接続でもキーボードで遊べるので失敗扱いにはしない)
+		m_pInputJoypad->Init(hInstance, hWnd);
 	}
 
 	//--- デバッグ表示 ---//
@@ -286,6 +299,16 @@ void CManager::Uninit(void)
 		m_pInputMouse = nullptr;
 	}
 
+	if (m_pInputJoypad != nullptr)
+	{
+		// ジョイパッドの終了
+		m_pInputJoypad->Uninit();
+
+		// ジョイパッドのインスタンスを破棄
+		delete m_pInputJoypad;
+		m_pInputJoypad = nullptr;
+	}
+
 	if (m_pDebugProc != nullptr)
 	{
 		// デバッグ表示の終了
@@ -323,13 +346,19 @@ void CManager::Update(void)
 	//--- デバイス類更新 ---//
 	m_pInputKeyboard->Update();
 	m_pInputMouse->Update();
+	m_pInputJoypad->Update();
+
+	// パッドの値をデバッグ表示に出す(入力の確認用)
+	m_pInputJoypad->PrintState(m_pDebugProc);
 
 	// フェード中か(フェード中はポーズの開閉・メニュー操作を受け付けない)
 	bool bFading = (m_pFade != nullptr && m_pFade->IsFading());
 
 	//--- ポーズの開閉・メニュー操作 ---//
-	// ゲーム中にPを押したらポーズを開閉する
-	if (!bFading && GetMode() == CScene::MODE_GAME && m_pInputKeyboard->GetTrigger(DIK_P))
+	const bool bPauseOld = m_bPause;		// このフレームの最初にポーズ中だったか
+
+	// ゲーム中にP・パッドのSTARTを押したらポーズを開閉する
+	if (!bFading && GetMode() == CScene::MODE_GAME && (m_pInputKeyboard->GetTrigger(DIK_P) || m_pInputJoypad->GetTrigger(JOYKEY_START)))
 	{
 		SetPause(!m_bPause);
 	}
@@ -365,7 +394,8 @@ void CManager::Update(void)
 		m_nHitStop--;
 	}
 	// ポーズ中でなければ、カメラ・描画オブジェクト・シーンを更新する
-	else if (m_bPause == false)
+	// (ポーズを閉じたフレームは、決定のボタンがゲームの操作にもならないように更新しない)
+	else if (m_bPause == false && bPauseOld == false)
 	{
 		// カメラは、動いた後のプレイヤーを追うように描画オブジェクトの後で更新する (先だと1フレーム遅れ、速く飛んだとき画面から外れる)
 		m_pRenderer->Update();
@@ -438,6 +468,14 @@ CInputKeyboard* CManager::GetInputKeyboard(void)
 CInputMouse* CManager::GetInputMouse(void)
 {
 	return m_pInputMouse;
+}
+
+//==================================================================================
+// ジョイパッド取得
+//==================================================================================
+CInputJoypad* CManager::GetInputJoypad(void)
+{
+	return m_pInputJoypad;
 }
 
 //==================================================================================

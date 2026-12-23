@@ -35,6 +35,7 @@ public:
 		LABEL_SE_ENEMY_GRAB,	// 敵に掴まれた音
 		LABEL_SE_DRIFT,			// ドリフト音 (ループ)
 		LABEL_SE_DRIFT_BOOST,	// ドリフト後の加速音
+		LABEL_SE_PETAL_JUMP,	// 花弁でジャンプする音
 		LABEL_MAX
 	}LABEL;
 

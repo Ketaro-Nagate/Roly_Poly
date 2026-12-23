@@ -16,6 +16,7 @@
 #include "input.h"
 #include "billboard.h"
 #include "texture.h"
+#include "sound.h"
 
 //**********************************************************************************
 //	マクロ定義
@@ -112,6 +113,10 @@ void CPetal::Update(void)
 	CScene* pScene = pManager->GetScene();
 	CPlayer* pPlayer = pScene->GetPlayer();
 	CInputKeyboard* pKey = pManager->GetInputKeyboard();
+	CInputJoypad* pPad = pManager->GetInputJoypad();
+
+	// 飛ぶボタン(SPACE / パッドのA)を押した瞬間か
+	const bool bPush = (pKey != nullptr && pKey->GetTrigger(DIK_SPACE)) || (pPad != nullptr && pPad->GetTrigger(JOYKEY_A));
 
 	// プレイヤーがいなければ判定しない
 	if (pPlayer == nullptr)
@@ -151,8 +156,8 @@ void CPetal::Update(void)
 	{
 		bLaunch = true;
 	}
-	// SPACEで飛ぶ花弁は、立っていられる平らな面に乗ってSPACEを押した瞬間に飛ばす
-	else if (bStand == true && bOnFlat == true && pKey != nullptr && pKey->GetTrigger(DIK_SPACE))
+	// SPACEで飛ぶ花弁は、立っていられる平らな面に乗ってSPACE(パッドはA)を押した瞬間に飛ばす
+	else if (bStand == true && bOnFlat == true && bPush == true)
 	{
 		bLaunch = true;
 	}
@@ -162,6 +167,14 @@ void CPetal::Update(void)
 	{
 		// 花弁の向きから飛ぶ方向を求め、勢いを掛ける
 		pPlayer->Bounce(GetLaunchDirection() * m_fPower);
+
+		// サウンドがあれば、花弁でジャンプする音を鳴らす
+		CSound* pSound = pManager->GetSound();
+		if (pSound != nullptr)
+		{
+			pSound->Play(CSound::LABEL_SE_PETAL_JUMP);
+		}
+
 		m_bRide = false;
 	}
 }

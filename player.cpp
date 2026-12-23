@@ -43,7 +43,7 @@
 #define MAX_JUMP		(2)			// 着地までに何回までジャンプ出来るか
 #define GAMEEND_TIME	(240)		// 死亡カウント開始から遷移までの時間
 #define LAUNCH_TURN_MIN		(3.0f)		// 飛ばされた横の勢いがこれ以上なら、飛ぶ方向へ向きを変える (真上に近いときは変えない)
-#define AIR_SPEED_RATE		(0.2f)		// 空中でWを押したときの速さの割合 (地上の速さに掛ける、0で空中では進めない)
+#define AIR_SPEED_RATE		(0.1f)		// 空中でWを押したときの速さの割合 (地上の速さに掛ける、0で空中では進めない)
 #define LAUNCH_AIR_DECAY	(0.96f)		// 飛ばされた横の勢いが、空中で1フレームごとに残る割合
 #define LAUNCH_LAND_DECAY	(0.6f)		// 飛ばされた横の勢いが、着地中に1フレームごとに残る割合
 #define MOVEY_DECAY		(0.2f)		// 縦の勢いが、1フレームごとに弱まる割合
@@ -144,6 +144,8 @@ CPlayer::CPlayer()
 	m_nCntDriftBoost = 0;
 	m_nCntBounce = 0;
 	m_bLaunchAir = false;
+	m_bLaunchLock = false;
+	m_bLaunchUp = false;
 	m_nCntItem = 0;
 	m_moveLaunch = NULL_D3DXVECTOR3;
 	m_pDriftParticle = nullptr;
@@ -376,6 +378,8 @@ void CPlayer::Update(void)
 	if (m_bLanding == true)
 	{
 		m_bLaunchAir = false;
+		m_bLaunchLock = false;		// Wで進めるように戻す
+		m_bLaunchUp = false;
 	}
 
 	// 重力負荷
@@ -571,16 +575,53 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	float fCamRotY = pManager->GetCamera()->GetRot().y;
 	bool bMove = false;		// 移動入力しているか
 
+	//--- 入力 (キーボードとパッドのどちらでも操作できる) ---//
+	bool bAccel = pkey->GetPress(DIK_W);			// 前進 (W / RT)
+	bool bLeft = pkey->GetPress(DIK_A);				// 左 (A / 左スティック)
+	bool bRight = pkey->GetPress(DIK_D);			// 右 (D / 左スティック)
+	bool bBrake = pkey->GetPress(DIK_SPACE);		// ブレーキ・ドリフト (SPACE / LT・A)
+	float fTurnInput = 0.0f;						// 向きを変える強さ (-1.0:左 〜 1.0:右)
+
+	// Aで左、Dで右 (両方押したら打ち消し合う)
+	if (bLeft == true)
+	{
+		fTurnInput -= 1.0f;
+	}
+	if (bRight == true)
+	{
+		fTurnInput += 1.0f;
+	}
+
+	CInputJoypad* pPad = pManager->GetInputJoypad();
+
+	// パッドがあれば、パッドの入力も合わせる
+	if (pPad != nullptr)
+	{
+		const float fStickX = pPad->GetLeftStick().x;		// 左スティックの左右の傾き
+
+		// RTで前進、LTかAでブレーキ・ドリフト
+		bAccel = bAccel || pPad->GetPressRT();
+		bBrake = bBrake || pPad->GetPressLT() || pPad->GetPress(JOYKEY_A);
+
+		// ドリフトの操作では、ある程度倒したらA/Dを押したのと同じ扱いにする
+		bLeft = bLeft || fStickX <= -JOYPAD_STICK_DIGITAL;
+		bRight = bRight || fStickX >= JOYPAD_STICK_DIGITAL;
+
+		// 普段の旋回は倒した分だけ曲がる (キーと合わせても全力を超えないようにする)
+		fTurnInput += fStickX;
+		fTurnInput = max(-1.0f, min(1.0f, fTurnInput));
+	}
+
 //=== WADで向きの変更と移動を同時に行う ===//
 #ifndef CONTROL_1
 	//--- プレイヤー移動 ---//
-	if (pkey->GetPress(DIK_W))
+	if (bAccel)
 	{
-		if (pkey->GetPress(DIK_A))
+		if (bLeft)
 		{// WA
 			m_rotDest.y = RotCorrection(D3DX_PI * 0.75f + fCamRotY);
 		}
-		else if (pkey->GetPress(DIK_D))
+		else if (bRight)
 		{// WD
 			m_rotDest.y = RotCorrection(D3DX_PI * -0.75f + fCamRotY);
 		}
@@ -590,21 +631,21 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 		}
 		bMove = true;			// 移動判定TRUE
 	}
-	else if (pkey->GetPress(DIK_A))
+	else if (bLeft)
 	{// A
 		m_rotDest.y = RotCorrection(D3DX_PI * 0.5f + fCamRotY);
 		bMove = true;			// 移動判定TRUE
 
 	}
-	else if (pkey->GetPress(DIK_D))
+	else if (bRight)
 	{// D
 		m_rotDest.y = RotCorrection(D3DX_PI * -0.5f + fCamRotY);
 		bMove = true;			// 移動判定TRUE
 	}
 #else
 	//--- プレイヤー移動 ---//
-	// Wで前進する (空中での速さはUpdateで弱める)
-	if (pkey->GetPress(DIK_W))
+	// Wで前進する (空中での速さはUpdateで弱める。花弁に飛ばされたら、着地するまで進めない)
+	if (bAccel && m_bLaunchLock == false)
 	{
 		bMove = true;			// 移動判定TRUE
 	}
@@ -613,8 +654,8 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	if (m_bDrift == true)
 	{
 		// ドリフト方向のキーが内側、逆のキーが外側
-		bool bIn = (m_nDriftDir < 0) ? pkey->GetPress(DIK_A) : pkey->GetPress(DIK_D);
-		bool bOut = (m_nDriftDir < 0) ? pkey->GetPress(DIK_D) : pkey->GetPress(DIK_A);
+		bool bIn = (m_nDriftDir < 0) ? bLeft : bRight;
+		bool bOut = (m_nDriftDir < 0) ? bRight : bLeft;
 		float fTurn = DRIFT_TURN_SPEED;
 
 		// 内側だけ押しているなら、きつく曲がる
@@ -639,19 +680,10 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	float fSteerDest = 0.0f;		// 何も押していなければまっすぐ
 
 	// ドリフトしていないときにWで進んでいる間だけ、A/Dの入力を受け付ける (ドリフト中のA/Dはドリフトの操作)
-	if (m_bDrift == false && pkey->GetPress(DIK_W))
+	if (m_bDrift == false && bAccel)
 	{
-		// Aは左 (-)、Dは右 (+)。両方押したら打ち消し合ってまっすぐ
-		if (pkey->GetPress(DIK_A))
-		{
-			fSteerDest -= STEER_ROT;
-		}
-
-		// Dは右へずらす
-		if (pkey->GetPress(DIK_D))
-		{
-			fSteerDest += STEER_ROT;
-		}
+		// 左は-、右は+へ、入力の強さに合わせてずらす
+		fSteerDest += STEER_ROT * fTurnInput;
 	}
 
 	// ドリフトしていなければ、Wを押していてもいなくてもA/Dで向きそのものを変える (ドリフト中のA/Dはドリフトの操作)
@@ -675,17 +707,8 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 		// 速いほど旋回をゆるくする (止まっているときTURN_SPEED → 全速でTURN_SPEED_FAST)
 		float fTurn = TURN_SPEED + (TURN_SPEED_FAST - TURN_SPEED) * fSpeedRate;
 
-		// Aで左へ向きを変える
-		if (pkey->GetPress(DIK_A))
-		{
-			m_rotDest.y -= fTurn;
-		}
-
-		// Dで右へ向きを変える
-		if (pkey->GetPress(DIK_D))
-		{
-			m_rotDest.y += fTurn;
-		}
+		// 左は-、右は+へ、入力の強さに合わせて向きを変える
+		m_rotDest.y += fTurn * fTurnInput;
 	}
 
 	// 急に曲がらないよう、少しずつ目標のずれへ近づける
@@ -697,12 +720,12 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 	// ドリフト中は W + SPACE を押している間続ける (A/Dは離してもよい)
 	if (m_bDrift == true)
 	{
-		bDriftInput = pkey->GetPress(DIK_W) && pkey->GetPress(DIK_SPACE);
+		bDriftInput = bAccel && bBrake;
 	}
 	// ドリフトしていなければ、W + (A か D) + SPACE で始める
 	else
 	{
-		bDriftInput = pkey->GetPress(DIK_W) && (pkey->GetPress(DIK_A) || pkey->GetPress(DIK_D)) && pkey->GetPress(DIK_SPACE);
+		bDriftInput = bAccel && (bLeft || bRight) && bBrake;
 	}
 
 	// 浮いているときはドリフトを使えない
@@ -726,7 +749,7 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 		if (m_bDrift == false)
 		{
 			// Dだけ押していれば右、それ以外は左にドリフトする
-			if (pkey->GetPress(DIK_D) && !pkey->GetPress(DIK_A))
+			if (bRight && !bLeft)
 			{
 				m_nDriftDir = 1;
 			}
@@ -757,7 +780,7 @@ bool CPlayer::Control(CInputKeyboard *pkey, CInputMouse *pMouse, CCamera *pCamer
 
 		//========= ブレーキ =========//
 		// ドリフトしていないときのSPACEはブレーキにする
-		if (pkey->GetPress(DIK_SPACE))
+		if (bBrake)
 		{
 			m_fValueRot += (0.0f - m_fValueRot) * m_fSensitivity;
 		}
@@ -1173,6 +1196,8 @@ void CPlayer::Respawn(void)
 	m_bLanding = false;
 	m_bLandingNext = false;
 	m_bLaunchAir = false;
+	m_bLaunchLock = false;
+	m_bLaunchUp = false;
 
 	//--- ドリフト ---//
 	// ドリフト音が鳴っていれば止めて、ドリフトをやめる
@@ -1231,6 +1256,12 @@ void CPlayer::Bounce(D3DXVECTOR3 move)
 
 	// 着地するまで、飛ばされて飛んでいる状態にする (カメラを引くのに使う)
 	m_bLaunchAir = true;
+
+	// 飛ばされたら、着地するまでWで進めないようにする
+	// (着地せずに続けてほぼ真上へ飛んだときは、同じ花弁で跳ね続けて抜け出せなくなるので、少しだけ進めるようにする)
+	bool bLaunchUp = (D3DXVec3Length(&m_moveLaunch) < LAUNCH_TURN_MIN);		// 今回ほぼ真上に飛ぶか
+	m_bLaunchLock = !(bLaunchUp == true && m_bLaunchUp == true);
+	m_bLaunchUp = bLaunchUp;
 
 	// 飛ばされた回数を数える (チュートリアルのクリア判定に使う)
 	m_nCntBounce++;

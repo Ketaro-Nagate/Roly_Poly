@@ -44,11 +44,12 @@
 // 静的メンバ変数
 //**********************************************************************************
 // ステップの一覧 (順番の入れ替え・追加はここだけ直せばよい)
+// 操作の説明は、1行目にキー、2行目にパッドを書く
 const CTutorialStep::STEP_INFO CTutorialStep::m_aStep[] =
 {
-	{ "転がってみよう",		"W で前に転がる / A・D で向きを変える",			COND_MOVE,		1500.0f },
-	{ "ブレーキ",			"SPACE を押し続けるとブレーキ",					COND_BRAKE,		60.0f },
-	{ "ドリフト",			"W + A・D + SPACE でドリフト、離すと加速！",	COND_DRIFT,		1.0f },
+	{ "転がってみよう",		"キー： W で前に転がる / A・D で向きを変える\nパッド： RT で前に転がる / 左スティックで向きを変える",	COND_MOVE,		1500.0f },
+	{ "ブレーキ",			"キー： SPACE を押し続けるとブレーキ\nパッド： LT か A を押し続けるとブレーキ",	COND_BRAKE,		60.0f },
+	{ "ドリフト",			"キー： W + A・D + SPACE でドリフト、離すと加速！\nパッド： RT + 左スティック + LT か A でドリフト、離すと加速！",	COND_DRIFT,		1.0f },
 	{ "花で跳ねよう",		"前に出てきた花に乗ってみよう",					COND_BOUNCE,	1.0f },
 	{ "アイテムを取ろう",	"円形に並んだアイテムを全部取ろう",				COND_ITEM,		(float)ITEM_CIRCLE_NUM },
 };
@@ -184,9 +185,15 @@ void CTutorialStep::Update(void)
 			const float fDiffZ = pos.z - m_posOld.z;
 			m_fMoveDist += sqrtf(fDiffX * fDiffX + fDiffZ * fDiffZ);
 
-			// ドリフトせずにSPACEを押していればブレーキ中として数える
 			CInputKeyboard* pKey = pManager->GetInputKeyboard();
-			if (pKey != nullptr && pKey->GetPress(DIK_SPACE) && pPlayer->IsDrift() == false)
+			CInputJoypad* pPad = pManager->GetInputJoypad();
+
+			// ブレーキのボタン(SPACE / パッドのLT・A)を押しているか
+			const bool bBrake = (pKey != nullptr && pKey->GetPress(DIK_SPACE)) ||
+				(pPad != nullptr && (pPad->GetPressLT() || pPad->GetPress(JOYKEY_A)));
+
+			// ドリフトせずにブレーキを押していればブレーキ中として数える
+			if (bBrake == true && pPlayer->IsDrift() == false)
 			{
 				m_nBrakeFrame++;
 			}
@@ -251,11 +258,18 @@ void CTutorialStep::Draw(void)
 	{
 		// 終了の見出しと、ゲームへ進む案内を描く
 		DrawString("チュートリアル クリア！", m_pFontTitle, rectTitle, COLOR_CLEAR);
-		DrawString("Enter でゲームへ", m_pFontText, rectText, WHITE);
+		DrawString("Enter / パッドの START でゲームへ", m_pFontText, rectText, WHITE);
 		return;
 	}
 
 	const STEP_INFO& info = m_aStep[m_nStep];		// 今のステップの情報
+
+	// 説明が2行 (キーとパッド) なら、説明の範囲を広げて進み具合を1行下げる
+	if (strchr(info.pText, '\n') != nullptr)
+	{
+		rectText.bottom += FONT_TEXT_HEIGHT;
+		OffsetRect(&rectSub, 0, FONT_TEXT_HEIGHT);
+	}
 
 	// 見出し (クリア中は OK! を付ける)
 	if (m_phase == PHASE_CLEAR)
@@ -292,7 +306,7 @@ void CTutorialStep::Draw(void)
 	// スキップの案内を右下に描く
 	if (m_pFontText != nullptr)
 	{
-		m_pFontText->DrawText(NULL, "Enter でスキップ", -1, &rectSkip, DT_RIGHT | DT_VCENTER, D3DXCOLOR(1.0f, 1.0f, 1.0f, 0.6f));
+		m_pFontText->DrawText(NULL, "Enter / パッドの START でスキップ", -1, &rectSkip, DT_RIGHT | DT_VCENTER, D3DXCOLOR(1.0f, 1.0f, 1.0f, 0.6f));
 	}
 }
 

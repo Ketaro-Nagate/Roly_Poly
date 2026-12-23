@@ -146,7 +146,8 @@ HRESULT CGame::Init(CScene::MODE mode)
 		m_pComboTex = CObject2D::Create(COMBO_TEX_POS, COMBO_TEX_WIDTH, COMBO_TEX_HEIGHT);
 		m_pComboTex->SetVisible(false);
 
-		// テクスチャができたら、ここでBindTextureを呼んで貼る (貼るまでは白い四角で出る)
+		// "COMBO!"の文字のテクスチャを貼る
+		m_pComboTex->BindTexture(pTexture->GetAddress(CTexture::TEX_COMBO));
 	}
 
 	//--- コンボ数UIの生成 (画面右側の真ん中の高さ。コンボがつながるまでは隠しておく) ---//

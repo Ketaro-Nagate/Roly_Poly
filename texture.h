@@ -43,6 +43,8 @@ public:
 		TEX_NUMBER,			// 数字テクスチャ
 		TEX_FOUND,			// 敵に見つかったときの「！」
 		TEX_SPARK,			// 火花
+		TEX_THE_RANKING,	// "RANKING"の文字
+		TEX_COMBO,			// "COMBO!"の文字
 		TEX_MAX
 	}TEXNUM;
 
