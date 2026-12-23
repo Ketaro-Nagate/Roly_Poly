@@ -46,7 +46,10 @@
 
 #define DRIFT_ZOOM_STEP		(0.06f)			// ドリフトの溜めが1段階進むごとに、プレイヤーへ寄せる距離の割合 (3段階で18%寄る)
 #define BOOST_ZOOM_OUT		(0.25f)			// ドリフト後の加速が最大のとき、プレイヤーから離す距離の割合
+#define LAUNCH_ZOOM_OUT		(0.3f)			// 花弁などで飛ばされてから着地するまで、プレイヤーから離す距離の割合
 #define ZOOM_FOLLOW			(0.06f)			// 寄せる・離す距離が目標に近づく速さ (小さいほどゆっくり)
+
+#define LAUNCH_CAM_FOLLOW	(0.1f)			// 花弁などで飛ばされたとき、飛ぶ方向へ回り込む速さ (小さいほどゆっくり)
 
 #define LOOK_MAX_ROTY		(0.6f)			// ←→で左右に見回せる最大の角度
 #define LOOK_MAX_ROTX		(0.25f)			// ↑↓で上下に見回せる最大の角度
@@ -114,6 +117,7 @@ CCamera::CCamera()
 	m_fPTRot = 0.0f;
 	m_fOffset = CAM_OFSET;
 	m_fDriftRot = 0.0f;
+	m_fLaunchRot = 0.0f;
 	m_fZoomRate = 1.0f;
 	ResetLook();
 
@@ -155,6 +159,7 @@ void CCamera::Init(void)
 	m_vecU = D3DXVECTOR3(0.0f, 1.0f, 0.0f);		//上方向ベクトル
 	m_fOffset = CAM_OFSET;
 	m_fDriftRot = 0.0f;
+	m_fLaunchRot = 0.0f;
 	m_fZoomRate = 1.0f;
 	ResetLook();
 }
@@ -295,6 +300,7 @@ void CCamera::ResetCamera(void)
 	m_bControl = false;
 	m_PRDistance = PR_DISTANCE;
 	m_fDriftRot = 0.0f;
+	m_fLaunchRot = 0.0f;
 	m_fZoomRate = 1.0f;
 	ResetLook();
 }
@@ -334,11 +340,20 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 	// 急に振れないよう、少しずつ近づける
 	m_fDriftRot += (fDriftRotDest - m_fDriftRot) * DRIFT_CAM_FOLLOW;
 
+	// 飛ばされたときの向きのずれを少しずつ0へ戻し、飛ぶ方向へ回り込む
+	m_fLaunchRot += (0.0f - m_fLaunchRot) * LAUNCH_CAM_FOLLOW;
+
 	//--- ドリフトの溜めで寄せ、ドリフト後の加速中は離す ---//
 	// 溜め段階ごとに少しずつ寄せ、加速が残っている分だけ離す
 	float fZoomDest = 1.0f - DRIFT_ZOOM_STEP * (float)pPlayer->GetDriftStage() + BOOST_ZOOM_OUT * pPlayer->GetBoostRate();
 
-	// 段階が変わったときに画面が跳ねないよう、少しずつ近づける
+	// 花弁などで飛ばされて飛んでいる間は、着地するまで少し離す
+	if (pPlayer->IsLaunchAir() == true)
+	{
+		fZoomDest += LAUNCH_ZOOM_OUT;
+	}
+
+	// 段階が変わったときや、飛んだ・着地したときに画面が跳ねないよう、少しずつ近づける
 	m_fZoomRate += (fZoomDest - m_fZoomRate) * ZOOM_FOLLOW;
 
 	// 今の視点・注視点の距離
@@ -346,11 +361,14 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 
 	// 実際に見る向き (プレイヤーの後ろに回る判定には使わないよう、m_rotとは分ける)
 	// 方向キーで見回している分もここで足す (プレイヤーの向きやドリフトの加速には影響させない)
-	float fViewRot = m_rot.y + m_fDriftRot + m_lookRot.y;
+	float fViewRot = m_rot.y + m_fDriftRot + m_fLaunchRot + m_lookRot.y;
 
 	//--- 注視点をプレイヤーの少し前に設定する ---//
 	m_posRDest.x = pPPos.x + sinf(fViewRot) * PLAYER_POSR_DISTANCE;
 	m_posRDest.z = pPPos.z + cosf(fViewRot) * PLAYER_POSR_DISTANCE;
+
+	// 高さはプレイヤーの足元に合わせる (高く飛んでも画面から外れないように)
+	m_posRDest.y = pPPos.y - pPlayer->GetRadius();
 
 	// 上を見ている分だけ注視点を上げる (下を見ているなら下げる)
 	float fPosRDestY = m_posRDest.y + sinf(m_lookRot.x) * PLAYER_POSR_DISTANCE;
@@ -370,6 +388,25 @@ void CCamera::PlayerAlive(CPlayer* pPlayer)
 	m_posV.x += (m_posVDest.x - m_posV.x) * 0.9f;
 	m_posV.y += (m_posVDest.y - m_posV.y) * 0.9f;
 	m_posV.z += (m_posVDest.z - m_posV.z) * 0.9f;
+}
+
+//==================================================================================
+// 飛ばされたプレイヤーの新しい向きの後ろへ、なめらかに回り込む
+//==================================================================================
+void CCamera::TurnToLaunch(float fPlayerRot)
+{
+	// カメラを自分で操作しているとき (配置モード中も) は、勝手に向きを変えない
+	if (m_bControl == true)
+	{
+		return;
+	}
+
+	// プレイヤーの後ろから見る角度
+	float fRotNew = RotCorrection(fPlayerRot + D3DX_PI);
+
+	// 今見ている向きとの差を覚えておき、画面が急に切り替わらないようにする (近い側から回る)
+	m_fLaunchRot = RotCorrection(RotCorrection(m_rot.y + m_fLaunchRot) - fRotNew);
+	m_rot.y = fRotNew;
 }
 
 //==================================================================================

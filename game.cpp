@@ -25,11 +25,19 @@
 #include "CObject3D_Hit.h"
 #include "sound.h"
 #include "billboard.h"
+#include "fade.h"
 
 //**********************************************************************************
 // マクロ定義
 //**********************************************************************************
 #define NUM_LIGHT 3
+#define COMBO_DRAW_MIN			(2)			// コンボ数を画面に出し始める数
+#define COMBO_DRAW_MAX			(99)		// 画面に出せるコンボ数の最大 (2桁)
+#define COMBO_POS_Y				(SCREEN_HEIGHT * 0.5f)	// コンボ数を出す高さ (画面の縦の真ん中)
+#define COMBO_TEX_OFFSET_Y		(60.0f)		// コンボ数からポリゴンをどれだけ下にずらすか (0.0fにすると数字の真後ろ)
+#define COMBO_TEX_POS			D3DXVECTOR3(1104.5f, COMBO_POS_Y + COMBO_TEX_OFFSET_Y, 0.0f)	// コンボ数の下に出すポリゴンの中心
+#define COMBO_TEX_WIDTH			(160.0f)	// コンボ数の下に出すポリゴンの幅
+#define COMBO_TEX_HEIGHT		(50.0f)		// コンボ数の下に出すポリゴンの高さ
 #define FOUND_HITSTOP_FRAME		(30)		// 見つかったときに画面を止めるフレーム数
 #define FOUND_MARK_FRAME		(60)		// 画面が動き出してから「！」を出しておくフレーム数
 #define FOUND_MARK_SIZE			(60.0f)		// 「！」の大きさ (幅・高さ)
@@ -44,8 +52,11 @@ CGame::CGame():CScene(MODE_GAME)
 	m_pPlayer = nullptr;
 	m_pProp = nullptr;
 	m_pScore = nullptr;
+	m_pCombo = nullptr;
+	m_pComboTex = nullptr;
 	memset(&m_pLight, 0, sizeof(m_pLight));
 	m_bEnd = false;
+	m_bRespawn = false;
 	m_NextScene = CScene::MODE_GAME;
 	m_bPause = false;
 	m_pItemManager = nullptr;
@@ -57,7 +68,6 @@ CGame::CGame():CScene(MODE_GAME)
 	m_pEnemyManager = nullptr;
 	m_pFoundMark = nullptr;
 	m_nFoundMarkLife = 0;
-	m_bFound = false;
 }
 
 //==================================================================================
@@ -128,6 +138,25 @@ HRESULT CGame::Init(CScene::MODE mode)
 		m_pScore->AddScore(pManager->GetScore());
 	}
 
+	//--- コンボ数の下に出すポリゴンの生成 (数字より先に作り、重ねても数字が手前に描かれるようにする) ---//
+	// ポリゴンがまだ無ければ生成する
+	if (m_pComboTex == nullptr)
+	{
+		// ポリゴンを生成し、コンボがつながるまでは隠しておく
+		m_pComboTex = CObject2D::Create(COMBO_TEX_POS, COMBO_TEX_WIDTH, COMBO_TEX_HEIGHT);
+		m_pComboTex->SetVisible(false);
+
+		// テクスチャができたら、ここでBindTextureを呼んで貼る (貼るまでは白い四角で出る)
+	}
+
+	//--- コンボ数UIの生成 (画面右側の真ん中の高さ。コンボがつながるまでは隠しておく) ---//
+	if (m_pCombo == nullptr)
+	{
+		m_pCombo = CScore::Create(D3DXVECTOR3(1080.0f, COMBO_POS_Y, 0.0f), 28.0f, 28.0f, 2);
+		m_pCombo->SetColor(D3DXCOLOR(1.0f, 0.35f, 0.1f, 1.0f));
+		m_pCombo->SetDraw(true);		// trueで描画を切る
+	}
+
 	//--- 落ち葉のUIの生成 ---//
 	if (m_pScoreTex == nullptr)
 	{
@@ -138,7 +167,7 @@ HRESULT CGame::Init(CScene::MODE mode)
 	//--- 残り時間の生成 ---//
 	if (m_pTimer == nullptr)
 	{
-		m_pTimer = CScore::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, 50.0f, 0.0f), 40.0f, 40.0f, 2);
+		m_pTimer = CScore::Create(D3DXVECTOR3(SCREEN_WIDTH * 0.5f, 50.0f, 0.0f), 40.0f, 40.0f, 3);
 		m_pTimer->SetColor(D3DXCOLOR(0.73f, 0.52f, 0.04f, 1.0f));
 		m_pTimer->AddScore(pManager->GetTimeLimit());
 	}
@@ -221,6 +250,10 @@ void  CGame::Uninit(void)
 	// オブジェクトを破棄
 	CObject::ReleaseAll();
 
+	// コンボ数の表示とポリゴンも上で破棄されたので、持っている参照を消す
+	m_pCombo = nullptr;
+	m_pComboTex = nullptr;
+
 	// 「！」は上でまとめて破棄されたので、持っている参照を消す
 	m_pFoundMark = nullptr;
 	m_nFoundMarkLife = 0;
@@ -272,6 +305,26 @@ void CGame::Update(void)
 	const bool bPlacementMode = false;
 #endif
 	m_pItemManager->Update();
+
+	//--- コンボ数の表示 ---//
+	// 表示が生成されていれば、今のコンボ数に合わせる
+	if (m_pCombo != nullptr)
+	{
+		const int nCombo = m_pItemManager->GetCombo();		// 今のコンボ数
+		const int nDrawCombo = (nCombo < COMBO_DRAW_MAX) ? nCombo : COMBO_DRAW_MAX;		// 画面に出す数
+
+		// 表示中の数との差を足して、今のコンボ数にする
+		m_pCombo->AddScore(nDrawCombo - m_pCombo->GetScore());
+
+		// コンボがつながっていない間は描画を切る
+		m_pCombo->SetDraw(nCombo < COMBO_DRAW_MIN);
+
+		// ポリゴンが生成されていれば、数字と同じタイミングで出し入れする
+		if (m_pComboTex != nullptr)
+		{
+			m_pComboTex->SetVisible(nCombo >= COMBO_DRAW_MIN);
+		}
+	}
 
 	m_pEnemyManager->Update();
 
@@ -353,6 +406,20 @@ void CGame::Update(void)
 		pManager->SetTimeLimit(m_pTimer->GetScore());		// 残り制限時間
 		pManager->SetMode(m_NextScene);
 	}
+	// 捕まってやり直しを頼まれていたら、暗転してスタート地点に戻す (シーンは作り直さない)
+	else if (!bPlacementMode && m_bRespawn == true)
+	{
+		// フェードがあれば暗転させる (真っ暗になったらRespawnが呼ばれる)
+		if (pManager->GetFade() != nullptr)
+		{
+			pManager->GetFade()->SetRespawn();
+		}
+		else
+		{
+			// フェードが無ければすぐに戻す
+			Respawn();
+		}
+	}
 
 
 }
@@ -379,13 +446,6 @@ void CGame::EndScene(CScene::MODE nextmode)
 //==================================================================================
 void CGame::FoundPlayer(void)
 {
-	// 演出は最初に見つかったときだけにする
-	if (m_bFound == true)
-	{
-		return;
-	}
-	m_bFound = true;
-
 	// プレイヤーがいれば、その頭の上に「！」を出す
 	if (m_pPlayer != nullptr && m_pFoundMark == nullptr)
 	{
@@ -395,11 +455,70 @@ void CGame::FoundPlayer(void)
 		m_pFoundMark = CBillboard::Create(pos, FOUND_MARK_SIZE, FOUND_MARK_SIZE, CTexture::TEX_FOUND);
 		m_pFoundMark->SetZTest(false);
 		m_pFoundMark->SetAddBlend(false);
-
-		// 画面が止まっている間は数えないので、動き出してからの時間を入れる
-		m_nFoundMarkLife = FOUND_MARK_FRAME;
 	}
+
+	// 「！」を出しておく時間を入れる (前の「！」がまだ出ていれば、時間を延ばして使い回す)
+	// (画面が止まっている間は数えないので、動き出してからの時間)
+	m_nFoundMarkLife = FOUND_MARK_FRAME;
 
 	// 画面をビタッと止める
 	CManager::GetManager()->SetHitStop(FOUND_HITSTOP_FRAME);
+}
+
+//==================================================================================
+// スタート地点からやり直す (モデルやマップは読み直さず、プレイヤーと敵の状態だけ戻す)
+// スコア・残り時間・取ったアイテムはそのまま残す
+//==================================================================================
+void CGame::Respawn(void)
+{
+	CManager* pManager = CManager::GetManager();
+
+	m_bRespawn = false;
+
+	// プレイヤーがいれば、スタート地点に戻す
+	// (敵より先に戻し、プレイヤーが敵を覚えていない状態にしておく)
+	if (m_pPlayer != nullptr)
+	{
+		m_pPlayer->Respawn();
+	}
+
+	// エネミーマネージャーがあれば、出ている敵を配置した場所に戻す
+	if (m_pEnemyManager != nullptr)
+	{
+		m_pEnemyManager->ResetEnemy();
+	}
+
+	//--- 見つかったときの演出 ---//
+	// 「！」が出たままなら消す
+	if (m_pFoundMark != nullptr)
+	{
+		m_pFoundMark->Uninit();
+		m_pFoundMark = nullptr;
+	}
+	m_nFoundMarkLife = 0;
+
+	// ヒットストップが残っていれば解除する
+	pManager->SetHitStop(0);
+
+	//--- 操作とカメラ ---//
+	// 配置モード中でなければ、カメラを最初の状態に戻し、プレイヤーを操作できるようにする
+	// (配置モード中は、モードを終えたときに操作が戻る)
+	if (m_pProp == nullptr || m_pProp->GetSetMode() == false)
+	{
+		// カメラリセット
+		pManager->GetCamera()->ResetCamera();
+
+		// プレイヤーがいれば操作できるようにする
+		if (m_pPlayer != nullptr)
+		{
+			m_pPlayer->SwitchControl(true);
+		}
+	}
+
+	// サウンドがあれば、ゲームのBGMに戻す(画面のフェードが明けてから流れる)
+	CSound* pSound = pManager->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->PlayBGM(CSound::LABEL_BGM_GAME);
+	}
 }

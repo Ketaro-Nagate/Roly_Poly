@@ -50,6 +50,7 @@ public:
 	void Uninit(void);
 	void Update(void);
 	void SetLevel(int nFrequency, int nMaxEnemy);
+	void ResetEnemy(void);					// 出ている敵を全部、配置した場所に戻して探索からやり直させる
 	void LoadFile(void);
 	void SaveFile(void);
 

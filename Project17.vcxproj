@@ -175,6 +175,8 @@
     <ClCompile Include="object_ball.cpp" />
     <ClCompile Include="object_cube.cpp" />
     <ClCompile Include="petal.cpp" />
+    <ClCompile Include="petal_line.cpp" />
+    <ClCompile Include="area_box.cpp" />
     <ClCompile Include="orbit.cpp" />
     <ClCompile Include="particle.cpp" />
     <ClCompile Include="particle_model.cpp" />
@@ -224,6 +226,8 @@
     <ClInclude Include="object_ball.h" />
     <ClInclude Include="object_cube.h" />
     <ClInclude Include="petal.h" />
+    <ClInclude Include="petal_line.h" />
+    <ClInclude Include="area_box.h" />
     <ClInclude Include="orbit.h" />
     <ClInclude Include="particle.h" />
     <ClInclude Include="particle_model.h" />

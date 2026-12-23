@@ -57,6 +57,9 @@ public:
 	const std::vector<CItem *> *GetAllItem(void)const { return &m_vpItem; }
 	bool Remove(CItem *DeadItem);		// 管理しているアイテムなら消してtrueを返す
 
+	int AddCombo(int nScore);							// アイテムを取ったときにコンボを増やし、倍率を掛けたスコアを返す
+	int GetCombo(void) const { return m_nCombo; }		// 今のコンボ数 (途切れていれば0)
+
 	bool AddFixed(D3DXVECTOR3 pos);										// 固定配置のアイテムを追加する
 	void RemoveFixed(int nIdx);											// 固定配置のアイテムを配置から外す
 	const std::vector<FIXED_INFO>* GetFixed(void) const { return &m_vFixed; }	// 固定配置の一覧
@@ -71,6 +74,8 @@ private:
 	int m_nNumItem;								// ウェーブで出ているアイテムの数
 	int m_nTimeLimit;							// アイテムが消えるまでの時間制限カウント
 	int m_nCountCreate;							// 生成までのカウンター
+	int m_nCombo;								// 連続で取ったアイテムの数
+	int m_nComboCount;							// 最後に取ってからのフレーム数
 
 };
 

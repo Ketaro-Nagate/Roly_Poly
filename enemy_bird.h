@@ -49,6 +49,7 @@ public:
 		STATE_SERCH = 0,		// 探索
 		STATE_PREDATION,		// 捕食
 		STATE_LEAVE,			// 去る
+		STATE_RETURN,			// 追うのをやめて元の場所へ戻る
 		STATE_MAX
 	}STATE;
 
@@ -68,7 +69,9 @@ public:
 	void PredationPlayer(CPlayer* pPlayer);
 	D3DXVECTOR3* GetHitPosition(void) override;	// 敵同士・マップのオブジェクトとの当たり判定に使う位置 (モデルの位置)
 	void UninitAll(void) override;				// モデルと警告ポリゴンごと終了する (設置モードで消すとき用)
+	bool IsChasing(void) override { return m_state == STATE_PREDATION; }	// プレイヤーを追いかけている最中か
 	void SetAlpha(float fAlpha) override;		// モデルの透明度を変える
+	void ResetSearch(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 move) override;	// 配置した場所に戻して探索からやり直す (モデルは読み直さない)
 
 private:
 	void StartTurn(float fAngle);	// 指定した角度だけ曲がり始める
@@ -76,6 +79,10 @@ private:
 	void SyncModelRot(void);		// モデルの向きを進んでいる向きに合わせる
 	void SyncSearchPosition(void);	// 探索中、モデルと警告ポリゴンの横の位置を敵そのものの位置に合わせる
 	D3DXVECTOR3 PushOutModel(void);	// モデルの位置で敵同士・マップのオブジェクトと判定して押し出す (押し出した量を返す)
+	void PushOutChase(const D3DXVECTOR3* pPlayerPos, D3DXVECTOR3 posOld);	// 追いかけている間の当たり判定 (ブロックに触れていたら上昇して越える)
+	void StopChase(CPlayer* pPlayer);	// 追うのをやめて、元の場所へ戻り始める
+	void ReturnHome(void);			// 元の場所 (警告ポリゴンの真上) へ戻る
+	bool IsOtherChasing(void);		// 自分のほかに、プレイヤーを追いかけている敵がいるか
 	CObject3D* m_pWarning;	// 警告表示ポリゴンへのポインタ
 	CObjectX* m_pBird;		// モデルへのポインタ
 	float m_fSize;			// 警告テクスチャの大きさ(攻撃の範囲)
@@ -95,6 +102,7 @@ private:
 	int m_nTurnInterval;	// ターンまでの時間
 	bool m_bTurn;			// Uターン中か
 	bool m_bCatchBGMWait;	// 捕まえた後、画面が動き出したら連れていくBGMを流すか
+	int m_nChaseCount;		// 追いかけている時間 (フレーム)
 	float m_fUturnRot;		// Uターン先角度
 	float m_fTurnRemain;	// 曲がり終わるまでに残っている回転量
 	SERCH_TYPE m_sType;		// 探すときの動き方

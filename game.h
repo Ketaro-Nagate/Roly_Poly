@@ -59,6 +59,8 @@ public:
 	CEnemyManager* GetEnemyManager(void) { return m_pEnemyManager; }
 	CItemManager* GetItemManager(void) { return m_pItemManager; }
 	void EndScene(CScene::MODE nextmode);
+	void RequestRespawn(void) { m_bRespawn = true; }	// スタート地点からのやり直しを頼む(暗転してからRespawnが呼ばれる)
+	void Respawn(void);					// プレイヤーと敵を最初の状態に戻す(画面が隠れている間にフェードから呼ぶ)
 	void FoundPlayer(void);				// 敵に見つかったとき(「！」を出して画面を少し止める)
 
 private:
@@ -66,7 +68,10 @@ private:
 	CPlayer* m_pPlayer;					// プレイヤー
 	CProp* m_pProp;						// オブジェクト配置
 	CScore* m_pScore;					// スコア
+	CScore* m_pCombo;					// コンボ数の表示
+	CObject2D* m_pComboTex;				// コンボ数の下に出すポリゴン
 	bool m_bEnd;						// シーン終了
+	bool m_bRespawn;					// スタート地点からのやり直しを頼まれているか
 	CScene::MODE m_NextScene;			// 次のシーンモード
 	bool m_bPause;						// ポーズ中か
 	CItemManager* m_pItemManager;		// アイテムマネージャー
@@ -78,7 +83,6 @@ private:
 	CEnemyManager* m_pEnemyManager;		// 敵のマネージャ
 	CBillboard* m_pFoundMark;			// 見つかったときにプレイヤーの上に出す「！」
 	int m_nFoundMarkLife;				// 「！」を出しておく残りフレーム数
-	bool m_bFound;						// もう敵に見つかったか(最初の1回だけ演出する)
 
 
 };

@@ -49,6 +49,8 @@ public:
 	void SetOffset(D3DXVECTOR3 offset) { m_offset = offset; }					// 出す位置のずれ
 	void SetGravity(float fGravity) { m_fGravity = fGravity; }					// 粒にかかる重力
 	void SetShrink(bool bShrink) { m_bShrink = bShrink; }						// 寿命に合わせて小さくするか
+	void SetStretch(float fStretch) { m_fStretch = fStretch; }					// 進む向きに伸ばす割合 (移動量に掛ける、0で伸ばさない)
+	void SetRandom(float fRandom) { m_fRandom = fRandom; }						// 速さ・大きさ・寿命のばらつき (0.0～1.0、0で全部同じ)
 
 private:
 	void Emit(void);
@@ -70,6 +72,8 @@ private:
 	D3DXVECTOR3 m_offset;					// 出す位置のずれ
 	float m_fGravity;						// 粒にかかる重力
 	bool m_bShrink;							// 寿命に合わせて小さくするか
+	float m_fStretch;						// 進む向きに伸ばす割合
+	float m_fRandom;						// 速さ・大きさ・寿命のばらつき
 };
 
 #endif // !_PARTICLE_H_

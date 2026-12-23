@@ -45,6 +45,7 @@ CObject2D::CObject2D(int nPriority):CObject(nPriority)
 	m_col = WHITE;
 	m_pos = NULL_D3DXVECTOR3;
 	m_rot = 0.0f;
+	m_bVisible = true;
 }
 
 //==================================================================================
@@ -219,6 +220,12 @@ void CObject2D::Update(void)
 //==================================================================================
 void CObject2D::Draw(void)
 {
+	// ‰æ–Ê‚Éo‚³‚È‚¢İ’è‚È‚ç‰½‚à•`‚©‚È‚¢
+	if (m_bVisible == false)
+	{
+		return;
+	}
+
 	CManager* pManager = CManager::GetManager();
 
 	CRenderer* Renderer = pManager->GetRenderer();

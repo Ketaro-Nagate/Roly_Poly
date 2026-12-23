@@ -28,6 +28,8 @@
 // 前方宣言
 //**********************************************************************************
 class CObjectX;
+class CPetalLine;
+class CAreaBox;
 class CWall;
 class CField;
 class CCubeObject;
@@ -98,13 +100,20 @@ private:
 	bool UpdateEnemyMode(CInputKeyboard* pKey);	// 敵配置モードを更新する
 	void UpdateEnemySetting(CInputKeyboard* pKey);	// 敵のパラメータ設定(Enterの後)を更新する
 	void SyncEnemyPreview(void);				// 敵配置プレビューを今の位置・向き・速さに合わせる
-	void UpdatePetalSetting(CInputKeyboard* pKey);	// 花弁のバウンドの強さの設定(Enterの後)を更新する
+	void UpdatePetalSetting(CInputKeyboard* pKey, CPlayer* pPlayer);	// 花弁のパラメータ設定(Enterの後)を更新する
+	void CalcPetalItemPos(const std::vector<D3DXVECTOR3>& vPoint);	// 予測線の上に、一定間隔でアイテムを置く位置を求める
+	void UpdatePetalLine(CPlayer* pPlayer);		// 花弁の飛び先を計算して、予測線を表示する
+	void HidePetalLine(void);					// 花弁の飛び先の予測線を隠す
 	void RestoreDeleteHighlights(void);			// 半透明にしたモデルを元に戻す
 	bool UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey); // 削除範囲モードを更新する
 	bool UpdateSelectMode(CInputKeyboard* pKey); // 選択範囲とグループ変形を更新する
 	void ApplySelectedHighlights(void);			// 選択中のモデルを半透明にする
 	void ResizeSelectArea(float fHalfSize);		// 選択範囲の大きさを変えて、ポリゴンを作り直す
 	bool IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, float halfDepth) const;	// 削除範囲に入っているか
+	bool IsInsideDeleteHeight(float fBottom, float fTop) const;	// 高さが削除・選択範囲に入っているか
+	bool IsInsideDeleteHeight(CCubeObject* pCube) const;		// 箱オブジェクトの高さが削除・選択範囲に入っているか
+	void UpdateAreaBox(CInputKeyboard* pKey, D3DXCOLOR col);	// 削除・選択範囲の高さをR/Fで変えて、範囲の箱を表示する
+	void HideDeleteBox(void);					// 削除・選択範囲の箱を隠す
 	bool CreateModelByIndex(int modelIndex, D3DXVECTOR3 pos, D3DXVECTOR3 rot, float fPetalPower = PETAL_BOUNCE_POWER);	// モデル番号を指定して生成 (花弁はバウンドの強さも指定)
 
 	CObjectX* m_pObjectX[MAX_MODEL_SET];			// 生成されたモデルへのポインタ
@@ -128,9 +137,15 @@ private:
 	int m_nEnemyInterval; // 置く敵の曲がるまでの時間 (INTERVAL、フレーム)
 	bool m_bPetalSetting; // 花弁のバウンドの強さを設定中か (Enterで位置を決めた後)
 	float m_fPetalPower; // 置く花弁のバウンドの強さ (次に置くときも同じ値から始める)
+	int m_nPetalSettingCursor; // 花弁のパラメータ設定で選んでいる項目
+	float m_fPetalItemInterval; // 線に並べるアイテムの間隔 (0なら置かない)
+	std::vector<D3DXVECTOR3> m_vPetalItemPos; // 線に並べるアイテムの位置
+	CPetalLine* m_pPetalLine; // 置く花弁の飛び先の予測線
 	bool m_bGroupSelectionActive; // グループ変形モード
 	CObject3D_Hit* m_pDeletePreview; // 削除と選択で共有する範囲ポリゴン
 	float m_fAreaHalfSize; // 削除と選択の範囲の半分の大きさ
+	float m_fAreaHeight; // 削除と選択の範囲の高さ (範囲の下の端は m_PlacementPos.y)
+	CAreaBox* m_pDeleteBox; // 削除と選択の範囲を見せる箱
 	std::vector<CCubeObject*> m_vSelectedCube; // 選択中の立方体モデル
 	std::vector<CBallObject*> m_vSelectedBall; // 選択中の球モデル
 	bool m_bDebugPlacement;					// 配置モード中か

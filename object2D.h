@@ -34,6 +34,7 @@ public:
 
 	void SetPos(const D3DXVECTOR3 pos);
 	void SetColor(const D3DXCOLOR col);
+	void SetVisible(bool bVisible) { m_bVisible = bVisible; }	// 画面に出すか (trueで出す)
 
 	D3DXVECTOR3 GetPosition(void){ return m_pos; }
 	D3DXCOLOR GetColor(void) { return m_col; }
@@ -46,6 +47,7 @@ private:
 	D3DXVECTOR3 m_pos;						// 位置
 	D3DXCOLOR m_col;						// 色
 	float m_rot;							// 角度
+	bool m_bVisible;						// 画面に出すか
 
 
 };

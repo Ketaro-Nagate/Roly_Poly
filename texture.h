@@ -42,6 +42,7 @@ public:
 		TEX_RANK_BG,		// ランキング背景
 		TEX_NUMBER,			// 数字テクスチャ
 		TEX_FOUND,			// 敵に見つかったときの「！」
+		TEX_SPARK,			// 火花
 		TEX_MAX
 	}TEXNUM;
 

@@ -23,8 +23,10 @@
 //**********************************************************************************
 #define EXPLAIN_FRAME		(90)		// 説明だけを見せる時間 (フレーム)
 #define CLEAR_FRAME			(60)		// クリアの表示を出しておく時間 (フレーム)
-#define SPAWN_DISTANCE		(400.0f)	// プレイヤーの前のどれだけ先に花・アイテムを出すか
-#define ITEM_HEIGHT			(40.0f)		// アイテムを出す高さ (プレイヤーの位置から)
+#define SPAWN_DISTANCE		(400.0f)	// プレイヤーの前のどれだけ先に花を出すか
+#define ITEM_CIRCLE_CENTER	D3DXVECTOR3(0.0f, 30.0f, 0.0f)	// アイテムを円形に並べる中心 (Yはアイテムの高さ)
+#define ITEM_CIRCLE_RADIUS	(400.0f)	// アイテムを並べる円の半径
+#define ITEM_CIRCLE_NUM		(8)			// 円に並べるアイテムの数
 #define PETAL_MODEL_FILE	"data\\MODEL\\Bound_flower.x"	// 練習用の花のモデル
 #define PETAL_FLAT_SIZE		D3DXVECTOR2(80.0f, 60.0f)		// 練習用の花の足場の大きさ (配置ファイルと同じ)
 #define PETAL_SLOPE			D3DXVECTOR2(60.0f, 40.0f)		// 練習用の花の斜面の大きさ (配置ファイルと同じ)
@@ -48,7 +50,7 @@ const CTutorialStep::STEP_INFO CTutorialStep::m_aStep[] =
 	{ "ブレーキ",			"SPACE を押し続けるとブレーキ",					COND_BRAKE,		60.0f },
 	{ "ドリフト",			"W + A・D + SPACE でドリフト、離すと加速！",	COND_DRIFT,		1.0f },
 	{ "花で跳ねよう",		"前に出てきた花に乗ってみよう",					COND_BOUNCE,	1.0f },
-	{ "アイテムを取ろう",	"前に出てきたアイテムに触れよう",				COND_ITEM,		1.0f },
+	{ "アイテムを取ろう",	"円形に並んだアイテムを全部取ろう",				COND_ITEM,		(float)ITEM_CIRCLE_NUM },
 };
 
 // ステップの数
@@ -344,10 +346,18 @@ void CTutorialStep::StartPlay(CPlayer* pPlayer)
 		// 今までに取ったアイテムの数を覚えておく
 		m_nStartCount = pPlayer->GetItemCount();
 
-		// プレイヤーの前に、アイテムを出す
-		D3DXVECTOR3 pos = GetFrontPos(pPlayer, SPAWN_DISTANCE);
-		pos.y += ITEM_HEIGHT;
-		CItem::Create(pos, NULL_D3DXVECTOR3, ITEM_MODEL_FILE);
+		// 原点を中心に、アイテムを等間隔で円形に並べる
+		for (int nCnt = 0; nCnt < ITEM_CIRCLE_NUM; nCnt++)
+		{
+			// 円の上の位置を求める
+			const float fAngle = DOUBLE_PI * (float)nCnt / (float)ITEM_CIRCLE_NUM;
+			D3DXVECTOR3 pos = ITEM_CIRCLE_CENTER;
+			pos.x += sinf(fAngle) * ITEM_CIRCLE_RADIUS;
+			pos.z += cosf(fAngle) * ITEM_CIRCLE_RADIUS;
+
+			// アイテムを生成
+			CItem::Create(pos, NULL_D3DXVECTOR3, ITEM_MODEL_FILE);
+		}
 		break;
 	}
 

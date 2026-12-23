@@ -52,6 +52,9 @@ public:
 	// 次のシーンを指定してフェードを開始する(フェード中なら無視)
 	bool Set(CScene::MODE modeNext, TYPE type = TYPE_BLACK, int nFrame = FADE_DEFAULT_FRAME);
 
+	// シーンは切り替えず、画面が隠れたところでゲームのやり直し処理を呼ぶフェードを開始する(フェード中なら無視)
+	bool SetRespawn(TYPE type = TYPE_BLACK, int nFrame = FADE_DEFAULT_FRAME);
+
 	// 画面が覆われた状態からフェードインだけ行う(ゲーム起動時など)
 	void StartIn(TYPE type = TYPE_BLACK, int nFrame = FADE_DEFAULT_FRAME);
 
@@ -67,6 +70,7 @@ private:
 	STATE m_state;						// 現在の状態
 	TYPE m_type;						// フェードの色
 	CScene::MODE m_modeNext;			// 次のシーン
+	bool m_bRespawn;					// シーンを切り替えず、今のシーンのままスタート地点からやり直すか
 	float m_fAlpha;						// 現在の透明度(0.0f:透明 ～ 1.0f:不透明)
 	float m_fStep;						// 1フレームあたりの透明度変化量
 };

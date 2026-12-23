@@ -59,6 +59,7 @@ public:
 	void SetState(STATE setstate) { m_state = setstate; }
 	void ResistKiller(CEnemy* pKiller) { m_pKiller = pKiller; }
 	void DeadProcessing(void);
+	void Respawn(void);					// スタート地点に戻し、動きと状態を最初に戻す (モデルは読み直さない)
 	void DriftBoost(void);
 	void UpdateDriftParticle(void);
 	void UpdateDriftSound(void);			// ドリフト中だけドリフト音を鳴らす
@@ -79,7 +80,9 @@ public:
 	bool IsDrift(void) { return m_bDrift; }
 	void SetLanding(void) { m_bLandingNext = true; }	// 地面や足場に立ったことを知らせる (床・花弁から呼ぶ)
 	bool IsLanding(void) { return m_bLanding; }			// 地面に立っているか (浮いていないか)
+	bool IsLaunchAir(void) { return m_bLaunchAir; }		// 花弁などに飛ばされて、まだ着地していないか
 	void Bounce(D3DXVECTOR3 move);						// 指定した勢いで飛ばす (上向き・横向き両方)
+	static void StepLaunch(D3DXVECTOR3* pPos, float* pMoveY, D3DXVECTOR3* pLaunch, bool bLanding);	// 飛ばされた後の動きを1フレーム分だけ進める (花弁の予測線で使う)
 	int GetDriftDir(void) { return m_nDriftDir; }
 	int GetDriftStage(void);							// ドリフトの溜め段階 (0:していない / 1:加速なし / 2:加速あり / 3:加速最大)
 	float GetBoostRate(void);							// ドリフト後の加速が残っている割合 (0.0:加速していない ～ 1.0:最大の加速)
@@ -94,6 +97,8 @@ private:
 	D3DXVECTOR3 m_move;					// 移動量
 	D3DXVECTOR3 m_moveDirection;		// 移動方向
 	D3DXVECTOR3 m_posDest;				// 位置
+	D3DXVECTOR3 m_posStart;				// スタート地点の位置
+	D3DXVECTOR3 m_rotStart;				// スタート地点での角度
 	D3DXMATRIX m_mtxRot;				// 回転マトリックス
 	D3DXQUATERNION m_quat;				// クオータニオン
 	D3DXVECTOR3 m_vecAxis;				// 回転軸
@@ -117,6 +122,7 @@ private:
 	float m_fSteerRot;					// A/Dで進む向きをずらしている角度 (左- / 右+、向きそのものは変えない)
 	bool m_bLanding;					// 地面に立っているか (このフレームの判定に使う)
 	bool m_bLandingNext;				// 床や足場から届いた着地の知らせ (次の更新でm_bLandingへ移す)
+	bool m_bLaunchAir;					// 花弁などに飛ばされて、まだ着地していないか
 	D3DXVECTOR3 m_moveLaunch;			// 花弁などに飛ばされた横の勢い (転がる移動とは別に足す)
 	int m_nCntDriftBoost;				// ドリフト後の加速を出した回数
 	int m_nCntBounce;					// 花弁などで飛ばされた回数

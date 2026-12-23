@@ -254,6 +254,23 @@ void CEnemyManager::SaveFile(void)
 }
 
 //==================================================================================
+// 出ている敵を全部、配置した場所に戻して探索からやり直させる
+//==================================================================================
+void CEnemyManager::ResetEnemy(void)
+{
+	for (size_t i = 0; i < m_vEnemyInfo.size(); i++)
+	{
+		const ENEMY_INFO& info = m_vEnemyInfo[i];
+
+		// この配置から敵が出ていて、まだ消えていなければ戻す
+		if (info.pEnemy != nullptr && !info.pEnemy->IsDead())
+		{
+			info.pEnemy->ResetSearch(info.pos, info.rot, info.move);
+		}
+	}
+}
+
+//==================================================================================
 // 敵の生成量を調整
 //==================================================================================
 void CEnemyManager::SetLevel(int nFrequency, int nMaxEnemy)

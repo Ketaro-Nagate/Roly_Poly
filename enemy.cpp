@@ -214,3 +214,64 @@ bool CEnemy::CollisionMap(void)
 
 	return bHit;
 }
+
+//==================================================================================
+// 追いかけている間の、マップのオブジェクト (箱・球) との当たり判定
+// (高さも見て判定し、上から来たときは箱の上に乗せるので、そのまま上を通れる)
+// posOld : 動く前の位置、bDrop : trueなら箱の上に乗せず横へ押し出す
+// 戻り値 : 箱の横、または球に触れているか (箱の上に乗っているだけならfalse)
+//==================================================================================
+bool CEnemy::CollisionMapChase(D3DXVECTOR3 posOld, bool bDrop)
+{
+	// ゲームシーンを取得
+	CGame* pGame = dynamic_cast<CGame*>(CManager::GetManager()->GetScene());
+
+	// ゲームシーン以外、または配置がないときは判定しない
+	if (pGame == nullptr || pGame->GetProp() == nullptr)
+	{
+		return false;
+	}
+
+	CProp* pProp = pGame->GetProp();
+	D3DXVECTOR3* pPos = GetHitPosition();		// 当たり判定に使う自分の位置
+	bool bTouch = false;
+
+	//--- 箱オブジェクト ---//
+	for (CCubeObject* pCube : *pProp->GetCubes())
+	{
+		// 空の要素は判定しない
+		if (pCube == nullptr)
+		{
+			continue;
+		}
+
+		bool bLand = false;		// 箱の上に乗ったか
+
+		// 箱の判定で押し出す (降りるとき以外は、上から来たら箱の上に乗せる)
+		const bool bHit = pCube->CubeCollision(pPos, posOld, m_fRadius, m_fRadius, bDrop ? nullptr : &bLand);
+
+		// 上に乗ったのではなく、横から触れていたら覚える
+		if (bHit == true && bLand == false)
+		{
+			bTouch = true;
+		}
+	}
+
+	//--- 球オブジェクト ---//
+	for (CBallObject* pBall : *pProp->GetBalls())
+	{
+		// 空の要素は判定しない
+		if (pBall == nullptr)
+		{
+			continue;
+		}
+
+		// 球の判定で押し出す (高さも含めて押し出すので、球の表面に沿って越えられる)
+		if (pBall->BallCollision(pPos, m_fRadius))
+		{
+			bTouch = true;
+		}
+	}
+
+	return bTouch;
+}

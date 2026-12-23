@@ -15,6 +15,7 @@
 #include "util.h"
 #include "player.h"
 #include "sound.h"
+#include "enemy_manager.h"
 
 //**********************************************************************************
 // マクロ定義
@@ -29,6 +30,14 @@
 #define BIRD_CATCH_BGM_FADE	(10)				// 掴まれたとき、それまでのBGMを消すフェードのフレーム数
 #define BIRD_FOUND_BGM_FADE	(20)				// 見つかったとき、それまでのBGMを消すフェードのフレーム数
 #define BIRD_CATCH_HITSTOP_FRAME	(45)		// 捕まえた瞬間に画面を止めるフレーム数
+#define BIRD_CHASE_SPEED	(12.0f)				// プレイヤーを追いかける速さ (真っすぐ走るプレイヤーの全速 12.5 より少しだけ遅くする)
+#define BIRD_CHASE_FRAME	(60 * 15)			// 追いかけるのをやめるまでの時間 (フレーム、15秒)
+#define BIRD_RETURN_SPEED	(12.0f)				// 追うのをやめて、元の場所へ戻る速さ
+#define BIRD_RETURN_BGM_FADE	(180)			// 追うのをやめたとき、ゲームのBGMへ切り替えるクロスフェードのフレーム数 (3秒)
+#define BIRD_RISE_SPEED		(8.0f)				// 追いかけている間、ブロックに触れているときに上昇する速さ
+#define BIRD_RISE_RANGE		(60.0f)				// プレイヤーとの横の距離がこれより遠いときだけ上昇する
+											// (ブロックを挟んでいれば 40+25+ブロックの厚み(最小20) で85ほど離れるので、近ければ同じ側にいる)
+#define BIRD_DROP_RANGE		(15.0f)				// 箱の上にいるとき、プレイヤーとの横の距離がこれ以下なら箱から降りる
 
 //==================================================================================
 // コンストラクタ
@@ -44,6 +53,7 @@ CEnemyBird::CEnemyBird()
 	m_nTurnInterval = UTURN_FRAME;
 	m_bTurn = false;
 	m_bCatchBGMWait = false;
+	m_nChaseCount = 0;
 	m_fUturnRot = 0.0f;
 	m_fTurnRemain = 0.0f;
 	m_sType = STYPE_BOX;
@@ -177,6 +187,50 @@ void CEnemyBird::UninitAll(void)
 }
 
 //==================================================================================
+// 配置した場所に戻して、探索からやり直す (モデルは読み直さない)
+//==================================================================================
+void CEnemyBird::ResetSearch(D3DXVECTOR3 pos, D3DXVECTOR3 rot, D3DXVECTOR2 move)
+{
+	//--- 位置・角度・移動量 ---//
+	*GetPosition() = pos;
+	*GetRotation() = rot;
+	m_move = move;			// 退場のときに書き換えられているので戻す
+
+	// モデルを、配置した場所の空に戻す (掴んで飛ぶときに傾けた分も戻る)
+	if (m_pBird != nullptr && !m_pBird->IsDead())
+	{
+		*m_pBird->GetPosition() = D3DXVECTOR3(pos.x, pos.y + BIRD_HEIGHT, pos.z);
+		*m_pBird->GetRotation() = rot;
+	}
+
+	// 警告ポリゴンを、配置した場所の地面に戻す
+	if (m_pWarning != nullptr && !m_pWarning->IsDead())
+	{
+		m_pWarning->SetPos(pos);
+	}
+
+	//--- 状態 ---//
+	m_state = STATE_SERCH;
+	m_bCatchBGMWait = false;
+	m_nChaseCount = 0;
+
+	// 捕まえるときに狭くした当たり判定を、見つけるときの広さに戻す
+	m_fHitRange = m_fSize * 0.4f;
+
+	//--- 探索の動き ---//
+	// 曲がっている途中・回っている途中なら、最初からにする
+	m_nMoveCount = 0;
+	m_bTurn = false;
+	m_fUturnRot = 0.0f;
+	m_fTurnRemain = 0.0f;
+	m_offpos = pos;
+	m_bRotationStart = false;
+	m_fRotationRadius = 0.0f;
+	m_bBoxStart = false;
+	m_nBoxCorner = 0;
+}
+
+//==================================================================================
 // モデルの透明度を変える
 //==================================================================================
 void CEnemyBird::SetAlpha(float fAlpha)
@@ -253,6 +307,7 @@ void CEnemyBird::Update(void)
 		{
 			// 当たったとき、捕食モードへ
 			m_state = STATE_PREDATION;
+			m_nChaseCount = 0;		// 追いかける時間を数え直す
 
 			// サウンドがあれば、見つかった音を鳴らし、鳴り終わってから敵に追われるBGMを流す
 			CSound* pSound = CManager::GetManager()->GetSound();
@@ -271,14 +326,29 @@ void CEnemyBird::Update(void)
 	}
 	else if (m_state == STATE_PREDATION)			//--- 捕食状態 ---//
 	{
+		// 追いかける前のモデルの位置を覚える (箱の上から来たかの判定と、上昇に使う)
+		const D3DXVECTOR3 posOld = *m_pBird->GetPosition();
+
 		// プレイヤーを追っかけて捕まえる
 		PredationPlayer(pPlayer);
 
-		// まだ捕まえていなければ、追いかけているモデルもめり込まないよう押し出す
+		// まだ捕まえていなければ、モデルがめり込まないよう押し出し、ブロックに触れていたら上昇する
 		if (m_state == STATE_PREDATION)
 		{
-			PushOutModel();
+			PushOutChase(pPlayer->GetPPos(), posOld);
+
+			// 追いかけた時間を数え、決めた時間が経ったら諦めて元の場所へ戻る
+			m_nChaseCount++;
+			if (m_nChaseCount >= BIRD_CHASE_FRAME)
+			{
+				StopChase(pPlayer);
+			}
 		}
+	}
+	else if (m_state == STATE_RETURN)				//--- 帰還状態 ---//
+	{
+		// 元の場所へ戻る (着いたら探索に戻る)
+		ReturnHome();
 	}
 	else if (m_state == STATE_LEAVE)				//--- 退場状態 ---//
 	{
@@ -292,13 +362,14 @@ void CEnemyBird::Update(void)
 	}
 
 	// 回る動きをしていない間は、次に回り始めたときにその位置を中心にし直す
-	if (m_state != STATE_SERCH || m_sType != STYPE_ROTATION)
+	// (追跡中・帰還中は、戻った後に続きから回れるように中心を残す。し直すと、見つけるたびに回る場所がずれる)
+	if (m_state == STATE_LEAVE || m_sType != STYPE_ROTATION)
 	{
 		m_bRotationStart = false;
 	}
 
-	// 四角に回る動きをしていない間は、次に回り始めたときにその位置を始点にし直す
-	if (m_state != STATE_SERCH || m_sType != STYPE_BOX)
+	// 四角に回る動きをしていない間は、次に回り始めたときにその位置を始点にし直す (追跡中・帰還中は同じ理由で残す)
+	if (m_state == STATE_LEAVE || m_sType != STYPE_BOX)
 	{
 		m_bBoxStart = false;
 	}
@@ -383,6 +454,125 @@ D3DXVECTOR3 CEnemyBird::PushOutModel(void)
 	pBirdPos->y = posBefore.y;
 
 	return push;
+}
+
+//==================================================================================
+// 追いかけている間の当たり判定
+// (ブロックに引っかかって止まらないよう、触れている間は上昇して、上を越えて追いかける)
+//==================================================================================
+void CEnemyBird::PushOutChase(const D3DXVECTOR3* pPlayerPos, D3DXVECTOR3 posOld)
+{
+	D3DXVECTOR3* pBirdPos = m_pBird->GetPosition();
+
+	// 敵同士の当たり判定 (重なっていたら横に押し出される)
+	CollisionEnemy();
+
+	// プレイヤーまでの横の距離を求める (高さは見ない)
+	D3DXVECTOR3 vec = *pPlayerPos - *pBirdPos;
+	vec.y = 0.0f;
+	const float fLength = D3DXVec3Length(&vec);
+
+	// プレイヤーのほぼ真上まで来ていたら、箱の上に留まらずに横へ降りる
+	const bool bDrop = (fLength <= BIRD_DROP_RANGE);
+
+	// マップのオブジェクトとの当たり判定 (横から触れていたらtrueが返る)
+	const bool bTouch = CollisionMapChase(posOld, bDrop);
+
+	// ブロックに触れていて、プレイヤーがまだ遠ければ上昇する
+	// (近いときも上昇すると、壁際のプレイヤーをいつまでも捕まえられない)
+	if (bTouch == true && fLength > BIRD_RISE_RANGE)
+	{
+		const float fRiseY = posOld.y + BIRD_RISE_SPEED;		// 上昇した後の高さ
+
+		// 追いかけて下がった分は打ち消し、必ず前のフレームより上がるようにする
+		if (pBirdPos->y < fRiseY)
+		{
+			pBirdPos->y = fRiseY;
+		}
+	}
+}
+
+//==================================================================================
+// 追うのをやめて、元の場所へ戻り始める
+//==================================================================================
+void CEnemyBird::StopChase(CPlayer* pPlayer)
+{
+	m_state = STATE_RETURN;
+	m_nChaseCount = 0;
+
+	// ほかの敵がまだ追いかけている、またはプレイヤーが捕まっているなら、BGMはそのままにする
+	if (IsOtherChasing() == true || pPlayer->GetState() == CPlayer::STATE_DEATH)
+	{
+		return;
+	}
+
+	// サウンドがあれば、追われるBGMを徐々に消しながら、ゲームのBGMを徐々に流す
+	CSound* pSound = CManager::GetManager()->GetSound();
+	if (pSound != nullptr)
+	{
+		pSound->PlayBGM(CSound::LABEL_BGM_GAME, BIRD_RETURN_BGM_FADE);
+	}
+}
+
+//==================================================================================
+// 元の場所 (警告ポリゴンの真上) へ戻る
+// (追跡中も敵そのものの位置は警告ポリゴンと同じ場所に残っているので、そこを目指す)
+//==================================================================================
+void CEnemyBird::ReturnHome(void)
+{
+	D3DXVECTOR3* pBirdPos = m_pBird->GetPosition();
+	const D3DXVECTOR3 posOld = *pBirdPos;										// 動く前の位置
+	const D3DXVECTOR3 posHome = *GetPosition() + D3DXVECTOR3(0.0f, BIRD_HEIGHT, 0.0f);	// 戻る場所
+	D3DXVECTOR3 vec = posHome - *pBirdPos;										// 戻る場所までのベクトル
+
+	// 1フレームで届く距離まで来たら、ぴったり合わせて探索に戻る
+	if (D3DXVec3Length(&vec) <= BIRD_RETURN_SPEED)
+	{
+		*pBirdPos = posHome;
+		m_state = STATE_SERCH;
+
+		// 捕まえるときに狭くした当たり判定を、見つけるときの広さに戻す
+		m_fHitRange = m_fSize * 0.4f;
+		return;
+	}
+
+	// 戻る場所のほぼ真下では向きが定まらないので、横に離れているときだけ進む方を向く
+	if (fabsf(vec.x) + fabsf(vec.z) > BIRD_RETURN_SPEED)
+	{
+		m_pBird->GetRotation()->y = atan2f(-vec.x, -vec.z);
+	}
+
+	// 戻る場所へ飛ぶ
+	*pBirdPos += VectorNormalize(vec) * BIRD_RETURN_SPEED;
+
+	// 追跡中と同じように、ブロックに触れていたら上昇して越える
+	PushOutChase(&posHome, posOld);
+}
+
+//==================================================================================
+// 自分のほかに、プレイヤーを追いかけている敵がいるか
+//==================================================================================
+bool CEnemyBird::IsOtherChasing(void)
+{
+	// ゲームシーンを取得
+	CGame* pGame = dynamic_cast<CGame*>(CManager::GetManager()->GetScene());
+
+	// ゲームシーン以外、または敵マネージャーがないときは、ほかの敵はいない
+	if (pGame == nullptr || pGame->GetEnemyManager() == nullptr)
+	{
+		return false;
+	}
+
+	for (CEnemy* pOther : *pGame->GetEnemyManager()->GetAllEnemy())
+	{
+		// 自分以外の生きている敵が追いかけていれば、いると返す
+		if (pOther != nullptr && pOther != this && !pOther->IsDead() && pOther->IsChasing())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 //==================================================================================
@@ -598,7 +788,7 @@ void CEnemyBird::PredationPlayer(CPlayer* pPlayer)
 		pBirdRot->y = atan2f(-EtoP.x, -EtoP.z);				// ベクトルから角度を出す
 
 		// 飛んで追っかける
-		*pBirdPos += VectorNormalize(EtoP) * 10.5f;
+		*pBirdPos += VectorNormalize(EtoP) * BIRD_CHASE_SPEED;
 	}
 	else
 	{// *接触*

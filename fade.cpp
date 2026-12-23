@@ -13,6 +13,7 @@
 #include "manager.h"
 #include "renderer.h"
 #include "sound.h"
+#include "game.h"
 
 //**********************************************************************************
 // 定数
@@ -36,6 +37,7 @@ CFade::CFade()
 	m_state = STATE_NONE;
 	m_type = TYPE_BLACK;
 	m_modeNext = CScene::MODE_TITLE;
+	m_bRespawn = false;
 	m_fAlpha = 0.0f;
 	m_fStep = CalcStep(FADE_DEFAULT_FRAME);
 }
@@ -121,8 +123,26 @@ void CFade::Update(void)
 		{
 			m_fAlpha = 1.0f;
 
-			// 完全に隠れたところでシーンを切り替え、フェードインへ移る
-			CManager::GetManager()->ChangeMode(m_modeNext);
+			// やり直しなら、シーンは作り直さずにスタート地点へ戻す
+			if (m_bRespawn == true)
+			{
+				m_bRespawn = false;
+
+				CScene* pScene = CManager::GetManager()->GetScene();
+
+				// ゲームシーンのときだけ、プレイヤーと敵を最初の状態に戻す
+				if (pScene != nullptr && pScene->GetMode() == CScene::MODE_GAME)
+				{
+					static_cast<CGame*>(pScene)->Respawn();
+				}
+			}
+			else
+			{
+				// 次のシーンに切り替える
+				CManager::GetManager()->ChangeMode(m_modeNext);
+			}
+
+			// 画面が隠れている間に済んだので、フェードインへ移る
 			m_state = STATE_IN;
 		}
 		break;
@@ -209,6 +229,23 @@ bool CFade::Set(CScene::MODE modeNext, TYPE type, int nFrame)
 
 	// 次のシーンのBGMは、フェードが明けるまで待たせる
 	SetHoldBGM(true);
+
+	return true;
+}
+
+//==================================================================================
+// フェード開始(シーンはそのままで、スタート地点からやり直す)
+//==================================================================================
+bool CFade::SetRespawn(TYPE type, int nFrame)
+{
+	// 今のシーンのままフェードを始める (フェード中なら無視される)
+	if (Set(CScene::MODE_GAME, type, nFrame) == false)
+	{
+		return false;
+	}
+
+	// 画面が隠れたときに、シーンの切り替えではなくやり直しをさせる
+	m_bRespawn = true;
 
 	return true;
 }

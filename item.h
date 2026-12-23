@@ -50,6 +50,7 @@ private:
 	float m_fMoveLoop;		// ループ運動に使用する値
 	bool m_bGet;			// プレイヤーに取得されたか
 	int m_nGetCount;		// 死んでからのカウント
+	int m_nScore;			// 消えるときに入るスコア (取った瞬間にコンボの倍率を掛ける)
 	bool m_bDrawScaling;	// モデルの拡縮を行うか
 	float m_fmodelsize;		// モデルのサイズ割合
 	bool m_bTimeup;			// 時間切れによる消滅

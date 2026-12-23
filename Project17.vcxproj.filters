@@ -192,6 +192,12 @@
     <ClCompile Include="petal.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
+    <ClCompile Include="petal_line.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
+    <ClCompile Include="area_box.cpp">
+      <Filter>ソース ファイル\gameobject</Filter>
+    </ClCompile>
     <ClCompile Include="item_manager.cpp">
       <Filter>ソース ファイル\gameobject</Filter>
     </ClCompile>
@@ -330,6 +336,12 @@
       <Filter>ヘッダー ファイル\gameobject</Filter>
     </ClInclude>
     <ClInclude Include="petal.h">
+      <Filter>ヘッダー ファイル\gameobject</Filter>
+    </ClInclude>
+    <ClInclude Include="petal_line.h">
+      <Filter>ヘッダー ファイル\gameobject</Filter>
+    </ClInclude>
+    <ClInclude Include="area_box.h">
       <Filter>ヘッダー ファイル\gameobject</Filter>
     </ClInclude>
     <ClInclude Include="item_manager.h">

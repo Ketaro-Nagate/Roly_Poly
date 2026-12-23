@@ -92,7 +92,7 @@ HRESULT CTutorial::Init(CScene::MODE mode)
 	if (m_pPlayer == nullptr)
 	{
 		// プレイヤーを生成
-		m_pPlayer = CPlayer::Create();
+		m_pPlayer = CPlayer::Create(NULL_D3DXVECTOR3,NULL_D3DXVECTOR3);
 	}
 
 	//--- ステップの進行の生成 ---//

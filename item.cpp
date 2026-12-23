@@ -23,6 +23,7 @@
 //**********************************************************************************
 //	マクロ定義
 //**********************************************************************************
+#define ITEM_SCORE (100)			// アイテム1個の基本スコア
 #define SIZE (60.0f)				// 判定上サイズ
 #define ROT_SPEED (0.03f)			// くるくる回る速さ(1フレームあたりのY軸回転量)
 #define TILT_X (D3DX_PI * -0.5f)	// 横から見やすいようにX軸で起こす角度(90度)
@@ -39,6 +40,7 @@ CItem::CItem()
 	m_fMoveLoop = 0.0f;
 	m_bGet = false;
 	m_nGetCount = 0;
+	m_nScore = ITEM_SCORE;
 
 	m_fmodelsize = 1.0f;
 	m_bDrawScaling = false;
@@ -128,6 +130,14 @@ void CItem::Update(void)
 
 		// プレイヤーに取ったことを知らせる (チュートリアルのクリア判定に使う)
 		pPlayer->AddItemCount();
+
+		// ゲームシーンなら、コンボを増やして倍率をこのアイテムのスコアに掛ける
+		// (スコアが入るのは消えるときなので、取った瞬間のコンボ数で決めて覚えておく)
+		CGame* pGame = dynamic_cast<CGame*>(pScene);
+		if (pGame != nullptr && pGame->GetItemManager() != nullptr)
+		{
+			m_nScore = pGame->GetItemManager()->AddCombo(ITEM_SCORE);
+		}
 	}
 
 	if (m_bGet == true)
@@ -158,9 +168,9 @@ void CItem::Update(void)
 			CProp* pProp = pGame->GetProp();
 			pProp->AddDeath();
 
-			// スコアを加算
+			// スコアを加算 (コンボの倍率込み)
 			CScore* pScore = pGame->GetScore();
-			pScore->AddScore(100);
+			pScore->AddScore(m_nScore);
 
 			// アイテムマネージャー側で一覧から外して終了処理する
 			// (どこにも管理されていないアイテムなら、自分で終了する)

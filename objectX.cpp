@@ -204,6 +204,29 @@ void CObjectX::Update(void)
 
 }
 //==================================================================================
+// モデルの一番下と一番上のワールドYを求める (X・Z軸の傾きも入れる)
+//==================================================================================
+void CObjectX::GetRangeY(float* pBottom, float* pTop)
+{
+	const D3DXVECTOR3 scale = (m_bScaling == true) ? m_Scaling : D3DXVECTOR3(1.0f, 1.0f, 1.0f);	// モデルの倍率
+	D3DXMATRIX mtxRot;		// モデルの回転
+	D3DXMatrixRotationYawPitchRoll(&mtxRot, m_rot.y, m_rot.x, m_rot.z);
+
+	// モデルを囲む箱の8つの角を回し、一番下と一番上を調べる
+	for (int nCnt = 0; nCnt < 8; nCnt++)
+	{
+		const float x = ((nCnt & 1) ? m_vtxMax.x : m_vtxMin.x) * scale.x;	// 角のX
+		const float y = ((nCnt & 2) ? m_vtxMax.y : m_vtxMin.y) * scale.y;	// 角のY
+		const float z = ((nCnt & 4) ? m_vtxMax.z : m_vtxMin.z) * scale.z;	// 角のZ
+		const float worldY = m_pos.y + x * mtxRot._12 + y * mtxRot._22 + z * mtxRot._32;	// 回した後のワールドY
+
+		// 最初の角か、今までより下・上なら更新する
+		if (nCnt == 0 || worldY < *pBottom) *pBottom = worldY;
+		if (nCnt == 0 || worldY > *pTop) *pTop = worldY;
+	}
+}
+
+//==================================================================================
 //	3Dモデルの描画処理
 //==================================================================================
 void CObjectX::Draw(void)

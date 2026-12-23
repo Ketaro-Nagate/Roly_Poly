@@ -35,6 +35,7 @@ public:
 	void SetColor(D3DXCOLOR col);
 	void SetSize(float fWidth, float fHeight);
 	void SetPosition(D3DXVECTOR3 pos) { m_pos = pos; }
+	void SetStretch(D3DXVECTOR3 stretch) { m_stretch = stretch; }	// 伸ばす向きと長さ (0ベクトルなら伸ばさない)
 	void SetZTest(bool bZtest) { m_bZtest = bZtest; }			// Zテストを使うか (falseなら何よりも手前に描く)
 	void SetAlphaTest(bool bAtest) { m_batest = bAtest; }		// 透明な部分をZバッファに書かないか
 	void SetAddBlend(bool bAddBlend) { m_bAddBlend = bAddBlend; }	// 加算合成で描くか (falseなら通常の半透明合成)
@@ -45,6 +46,7 @@ private:
 	LPDIRECT3DVERTEXBUFFER9 m_pVtxBuff;			// 頂点バッファへのポインタ
 	D3DXCOLOR m_col;							// ポリゴンの色
 	D3DXVECTOR3 m_pos;							// ポリゴンの位置
+	D3DXVECTOR3 m_stretch;						// 伸ばす向きと長さ
 	float m_fWidth;								// ポリゴンの幅
 	float m_fHeight;							// ポリゴンの高さ
 	bool m_bZtest;								// Zテストの有効/無効

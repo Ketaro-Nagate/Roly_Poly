@@ -39,6 +39,8 @@ CParticle::CParticle()
 	m_offset = NULL_D3DXVECTOR3;
 	m_fGravity = 0.0f;
 	m_bShrink = false;
+	m_fStretch = 0.0f;
+	m_fRandom = 0.0f;
 }
 
 //==================================================================================
@@ -191,6 +193,9 @@ void CParticle::Update()
 		// 重力で落とす
 		pEffect->GetMove()->y -= m_fGravity;
 
+		// 今の進む向きに合わせて伸ばす (割合が0なら伸びない)
+		pEffect->SetStretch(*pEffect->GetMove() * m_fStretch);
+
 		++it;
 	}
 }
@@ -238,11 +243,25 @@ void CParticle::Emit(void)
 			move.y *= -1.0f;
 		}
 
+		// 粒ごとに速さ・大きさ・寿命をばらつかせる (ばらつきが0なら全部1.0倍)
+		move *= RandomRange(1.0f - m_fRandom, 1.0f);
+		const float fSizeRate = RandomRange(1.0f - m_fRandom, 1.0f);
+		int nLife = (int)((float)m_nEffectlife * RandomRange(1.0f - m_fRandom, 1.0f));
+
+		// 寿命が0にならないよう、最低1フレームにする
+		if (nLife < 1)
+		{
+			nLife = 1;
+		}
+
 		// 全体の流れを足す
 		move += m_baseMove;
 
 		// 粒を生成して管理に加える
-		CEffect* pEffect = CEffect::Create(pos, move, m_fWidth, m_fHeight, m_col, m_nEffectlife, m_nTexIdx);
+		CEffect* pEffect = CEffect::Create(pos, move, m_fWidth * fSizeRate, m_fHeight * fSizeRate, m_col, nLife, m_nTexIdx);
+
+		// 出た瞬間から進む向きに伸ばしておく
+		pEffect->SetStretch(move * m_fStretch);
 		m_vpEffect.emplace_back(pEffect);
 	}
 }

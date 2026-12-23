@@ -28,6 +28,7 @@ CBillboard::CBillboard()
 	m_pTexture = nullptr;
 	m_pVtxBuff = nullptr;
 	m_col = WHITE;
+	m_stretch = NULL_D3DXVECTOR3;
 }
 
 //==================================================================================
@@ -43,6 +44,7 @@ CBillboard::CBillboard(int nPriority) :CObject(nPriority)
 	m_pTexture = nullptr;
 	m_pVtxBuff = nullptr;
 	m_col = WHITE;
+	m_stretch = NULL_D3DXVECTOR3;
 }
 
 //==================================================================================
@@ -240,6 +242,31 @@ void CBillboard::Draw(void)
 	m_mtxWorld._41 = 0.0f;
 	m_mtxWorld._42 = 0.0f;
 	m_mtxWorld._43 = 0.0f;
+
+	// 伸ばす設定なら、画面上での向きに合わせて回転させ、縦に伸ばす
+	if (m_fHeight > 0.0f && D3DXVec3LengthSq(&m_stretch) > 0.0f)
+	{
+		// 伸ばす向きを、カメラから見た向きに変換する
+		D3DXVECTOR3 viewStretch;
+		D3DXVec3TransformNormal(&viewStretch, &m_stretch, &mtxView);
+
+		// 画面上で見える長さ (カメラに向かってくるときは短くなる)
+		const float fLength = sqrtf(viewStretch.x * viewStretch.x + viewStretch.y * viewStretch.y);
+
+		// 画面上で動いて見えるときだけ伸ばす
+		if (fLength > 0.001f)
+		{
+			D3DXMATRIX mtxScale, mtxRot;
+
+			// 縦に伸ばしてから、ポリゴンの上側が進む向きになるように回す
+			D3DXMatrixScaling(&mtxScale, 1.0f, (m_fHeight + fLength) / m_fHeight, 1.0f);
+			D3DXMatrixRotationZ(&mtxRot, atan2f(-viewStretch.x, viewStretch.y));
+
+			// カメラの方を向く前の状態に掛ける
+			mtxScale = mtxScale * mtxRot;
+			m_mtxWorld = mtxScale * m_mtxWorld;
+		}
+	}
 
 	//位置を反映
 	D3DXMatrixTranslation(&mtxTrans, m_pos.x, m_pos.y, m_pos.z);

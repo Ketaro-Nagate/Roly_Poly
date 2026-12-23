@@ -100,6 +100,7 @@ HRESULT CManager::Init(HINSTANCE hInstance, HWND hWnd, BOOL bWindow)
 		m_pTexture->Register("data\\TEXTURE\\bg.png");					// ランキング背景
 		m_pTexture->Register("data\\TEXTURE\\number001.png");
 		m_pTexture->Register("data\\TEXTURE\\FindUI.png");				// 敵に見つかったときの「！」
+		m_pTexture->Register("data\\TEXTURE\\spark.png");				// 火花
 	}
 
 	//--- サウンドインスタンス生成・初期化 ---//
@@ -366,8 +367,9 @@ void CManager::Update(void)
 	// ポーズ中でなければ、カメラ・描画オブジェクト・シーンを更新する
 	else if (m_bPause == false)
 	{
-		m_pCamera->Update();
+		// カメラは、動いた後のプレイヤーを追うように描画オブジェクトの後で更新する (先だと1フレーム遅れ、速く飛んだとき画面から外れる)
 		m_pRenderer->Update();
+		m_pCamera->Update();
 
 		// シーンが空なら更新しない
 		if (m_pScene != nullptr)

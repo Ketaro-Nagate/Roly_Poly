@@ -19,6 +19,8 @@
 #include "object_ball.h"
 #include "object_cube.h"
 #include "petal.h"
+#include "petal_line.h"
+#include "area_box.h"
 #include "player.h"
 #include "input.h"
 #include "camera.h"
@@ -46,6 +48,9 @@
 #define AREA_HALF_SIZE_MAX	(10000.0f)	// 選択範囲の半分の大きさの最大
 #define AREA_RESIZE_SPEED	(2.0f)		// Q/Eを押している間、1フレームで変わる大きさ
 #define AREA_RESIZE_FAST	(20.0f)		// Shift+Q/Eを押している間、1フレームで変わる大きさ
+#define AREA_HEIGHT		(100.0f)	// 削除範囲の高さの最初の値
+#define AREA_HEIGHT_MIN		(10.0f)		// 削除範囲の高さの最小
+#define AREA_HEIGHT_MAX		(10000.0f)	// 削除範囲の高さの最大
 #define SELECTED_ALPHA		(0.8f)		// 選択中のモデルの透明度
 #define PLACEMENT_FAST_RATE	(4.0f)		// 右Shift中のWASD移動の速さの倍率
 #define ITEM_AREA_RADIUS	(40.0f)		// 削除範囲に入っているか調べるときのアイテムの半径
@@ -60,6 +65,13 @@
 #define PETAL_POWER_STEP	(10.0f)		// 花弁のバウンドの強さをA/Dで変える量 (Shift中は PETAL_POWER_STEP_FINE)
 #define PETAL_POWER_STEP_FINE	(1.0f)	// 花弁のバウンドの強さをShift+A/Dで変える量
 #define PETAL_POWER_MIN	(0.0f)			// 花弁のバウンドの強さの最小
+#define PETAL_LINE_FRAME	(600)		// 花弁の予測線で計算する最大のフレーム数
+#define PETAL_LINE_BOTTOM	(-10.0f)	// 花弁の予測線をここまで落ちたら終わりにする (プレイヤーの強制床と同じ高さ)
+#define PETAL_ITEM_INTERVAL	(150.0f)	// 花弁の線に並べるアイテムの間隔の最初の値
+#define PETAL_ITEM_STEP	(10.0f)		// アイテムの間隔をA/Dで変える量 (Shift中は PETAL_ITEM_STEP_FINE)
+#define PETAL_ITEM_STEP_FINE	(1.0f)	// アイテムの間隔をShift+A/Dで変える量
+#define PETAL_ITEM_MIN	(30.0f)		// アイテムの間隔の最小 (これより小さくすると0になり、置かない)
+#define PETAL_ITEM_NEAR_RATE	(0.7f)	// もう置いた位置と、間隔のこの割合より近いところには置かない
 
 //**********************************************************************************
 // 敵のパラメータ設定の項目
@@ -70,6 +82,16 @@ enum ENEMY_SETTING
 	ENEMY_SETTING_SPEED,		// 速さ
 	ENEMY_SETTING_INTERVAL,		// 曲がるまでの時間
 	ENEMY_SETTING_MAX
+};
+
+//**********************************************************************************
+// 花弁のパラメータ設定の項目
+//**********************************************************************************
+enum PETAL_SETTING
+{
+	PETAL_SETTING_POWER = 0,	// バウンドの強さ
+	PETAL_SETTING_ITEM,			// 線に並べるアイテムの間隔
+	PETAL_SETTING_MAX
 };
 
 //==================================================================================
@@ -246,6 +268,9 @@ CProp::CProp()
 	m_bEnemySetting = false;
 	m_bPetalSetting = false;
 	m_fPetalPower = PETAL_BOUNCE_POWER;
+	m_nPetalSettingCursor = PETAL_SETTING_POWER;
+	m_fPetalItemInterval = PETAL_ITEM_INTERVAL;
+	m_pPetalLine = nullptr;
 	m_nEnemySettingCursor = ENEMY_SETTING_TYPE;
 	m_nEnemyType = CEnemyBird::STYPE_UTURN;
 	m_fEnemySpeed = ENEMY_SPEED_DEFAULT;
@@ -254,6 +279,8 @@ CProp::CProp()
 	m_pPlacementPreview = nullptr;
 	m_pDeletePreview = nullptr;
 	m_fAreaHalfSize = AREA_HALF_SIZE;
+	m_fAreaHeight = AREA_HEIGHT;
+	m_pDeleteBox = nullptr;
 	m_PlacementPos = NULL_D3DXVECTOR3;
 	m_PlacementRot = NULL_D3DXVECTOR3;
 	m_nPlacementModelIndex = 0;
@@ -275,6 +302,8 @@ void CProp::Unload(void)
     RestoreDeleteHighlights();
     ReleasePlacementPreview();
     ReleaseDeletePreview();
+    HidePetalLine();
+    HideDeleteBox();
     m_bDebugPlacement = false;
     m_bDebugDelete = false;
     m_bDebugSelect = false;
@@ -291,6 +320,8 @@ void CProp::Unload(void)
     // 終了時の実体破棄はオブジェクト管理側が行うため、Prop側の参照だけ外す。
     m_pPlacementPreview = nullptr;
     m_pDeletePreview = nullptr;
+    m_pPetalLine = nullptr;
+    m_pDeleteBox = nullptr;
 
     m_vpBall.clear();
     m_vpCube.clear();
@@ -964,6 +995,76 @@ bool CProp::IsInsideDeleteArea(const D3DXVECTOR3& modelPos, float halfWidth, flo
 }
 
 //==================================================================================
+// 高さが削除・選択範囲に入っているか (端がちょうど触れているだけなら入れない)
+//==================================================================================
+bool CProp::IsInsideDeleteHeight(float fBottom, float fTop) const
+{
+    return fTop > m_PlacementPos.y && fBottom < m_PlacementPos.y + m_fAreaHeight;
+}
+
+//==================================================================================
+// 箱オブジェクトの高さが削除・選択範囲に入っているか
+//==================================================================================
+bool CProp::IsInsideDeleteHeight(CCubeObject* pCube) const
+{
+    float fBottom = 0.0f;		// モデルの一番下
+    float fTop = 0.0f;			// モデルの一番上
+
+    // モデルの傾きも入れた高さで調べる
+    pCube->GetRangeY(&fBottom, &fTop);
+    return IsInsideDeleteHeight(fBottom, fTop);
+}
+
+//==================================================================================
+// 削除・選択範囲の高さをR/Fで変えて、範囲の箱を表示する
+//==================================================================================
+void CProp::UpdateAreaBox(CInputKeyboard* pKey, D3DXCOLOR col)
+{
+    // R/Fで範囲の高さを増やす・減らす (Shift中は速く変える)
+    const bool anyShift = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);	// どちらかのShiftが押されているか
+    const int heightDir = static_cast<int>(pKey->GetPress(DIK_R)) - static_cast<int>(pKey->GetPress(DIK_F));
+    m_fAreaHeight += (anyShift ? AREA_RESIZE_FAST : AREA_RESIZE_SPEED) * heightDir;
+
+    // 高さを最小と最大の間に収める
+    if (m_fAreaHeight < AREA_HEIGHT_MIN) m_fAreaHeight = AREA_HEIGHT_MIN;
+    if (m_fAreaHeight > AREA_HEIGHT_MAX) m_fAreaHeight = AREA_HEIGHT_MAX;
+
+    CManager::GetManager()->GetDebugProc()->PrintDebug("[範囲] 高さ Y:%.1f ～ %.1f (幅 %.1f)\n",
+        m_PlacementPos.y, m_PlacementPos.y + m_fAreaHeight, m_fAreaHalfSize * 2.0f);
+
+    // 破棄されていたら参照を外して作り直せるようにし、箱がなければ作る
+    HideDeleteBox();
+    if (m_pDeleteBox == nullptr)
+    {
+        m_pDeleteBox = CAreaBox::Create();
+    }
+
+    // 範囲と同じ大きさの箱を、モードの色で出す
+    m_pDeleteBox->SetBox(
+        D3DXVECTOR3(m_PlacementPos.x - m_fAreaHalfSize, m_PlacementPos.y, m_PlacementPos.z - m_fAreaHalfSize),
+        D3DXVECTOR3(m_PlacementPos.x + m_fAreaHalfSize, m_PlacementPos.y + m_fAreaHeight, m_PlacementPos.z + m_fAreaHalfSize),
+        col);
+}
+
+//==================================================================================
+// 削除・選択範囲の箱を隠す
+//==================================================================================
+void CProp::HideDeleteBox(void)
+{
+    // 箱がなければ何もしない
+    if (m_pDeleteBox == nullptr) return;
+
+    // 別の処理で破棄されていたら、参照だけ外す
+    if (m_pDeleteBox->IsDead())
+    {
+        m_pDeleteBox = nullptr;
+        return;
+    }
+
+    m_pDeleteBox->Hide();
+}
+
+//==================================================================================
 // 選択中のモデルを半透明にする
 //==================================================================================
 void CProp::ApplySelectedHighlights(void)
@@ -1035,7 +1136,7 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
 
     // Show that deletion mode owns the keyboard input and red area polygon.
     CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
-    pDebug->PrintDebug("[設置] 削除モード：WASD範囲移動、Q/E範囲縮小・拡大(Shiftで速く)、Enter削除\n");
+    pDebug->PrintDebug("[設置] 削除モード：WASD/Space/Ctrl範囲移動、Q/E範囲縮小・拡大、R/F高さを増やす・減らす(Shiftで速く)、Enter削除\n");
 
     // 削除範囲をマップ上で水平に動かす (右Shift中は速く動かす)
     const float moveSpeed = pKey->GetPress(DIK_RSHIFT) ? 5.0f * PLACEMENT_FAST_RATE : 5.0f;
@@ -1050,6 +1151,9 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
     m_PlacementPos.x += moveSpeed * moveX;
     m_PlacementPos.z += moveSpeed * moveZ;
 
+    // Space/Ctrlで削除範囲を上下に動かす
+    m_PlacementPos.y += moveSpeed * (static_cast<int>(pKey->GetPress(DIK_SPACE)) - static_cast<int>(pKey->GetPress(DIK_LCONTROL)));
+
     // Q/Eで削除範囲を縮小・拡大する (Shift中は速く変える)
     const bool anyShift = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);
     const int resizeDir = static_cast<int>(pKey->GetPress(DIK_E)) - static_cast<int>(pKey->GetPress(DIK_Q));
@@ -1062,6 +1166,9 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
         // 範囲の大きさを変えて、ポリゴンを作り直す
         ResizeSelectArea(m_fAreaHalfSize + resizeAmount * resizeDir);
     }
+
+    // 範囲の高さを変えて、赤い箱を出す
+    UpdateAreaBox(pKey, D3DXCOLOR(1.0f, 0.0f, 0.0f, 1.0f));
 
     // 赤い選択範囲は回転させず、位置だけ更新する
     if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
@@ -1083,7 +1190,7 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
         if (pPos == nullptr) continue;
 
         const D3DXVECTOR2 size = pCube->GetSize();
-        const bool isOverlapping = IsInsideDeleteArea(*pPos, size.x, size.y);
+        const bool isOverlapping = IsInsideDeleteArea(*pPos, size.x, size.y) && IsInsideDeleteHeight(pCube);
 
         pCube->SetAlpha(isOverlapping ? 0.45f : 1.0f);
     }
@@ -1111,7 +1218,7 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
             radius = m_vModelInfo[modelIndex].size.x;
         }
 
-        const bool isOverlapping = IsInsideDeleteArea(*pPos, radius, radius);
+        const bool isOverlapping = IsInsideDeleteArea(*pPos, radius, radius) && IsInsideDeleteHeight(pPos->y - radius, pPos->y + radius);
         pBall->SetAlpha(isOverlapping ? 0.45f : 1.0f);
     }
 
@@ -1127,7 +1234,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
             // 取られたアイテムと、破棄待ちのアイテムは無視する
             if (pItem == nullptr || pItem->IsDead()) continue;
 
-            const bool isOverlapping = IsInsideDeleteArea((*pFixed)[i].pos, ITEM_AREA_RADIUS, ITEM_AREA_RADIUS);
+            const bool isOverlapping = IsInsideDeleteArea((*pFixed)[i].pos, ITEM_AREA_RADIUS, ITEM_AREA_RADIUS)
+                && IsInsideDeleteHeight((*pFixed)[i].pos.y - ITEM_AREA_RADIUS, (*pFixed)[i].pos.y + ITEM_AREA_RADIUS);
             pItem->SetAlpha(isOverlapping ? 0.45f : 1.0f);
         }
     }
@@ -1137,12 +1245,15 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
     const auto isEnemyInside = [this](const CEnemyManager::ENEMY_INFO& info)
     {
         // 置いた位置が範囲に入っていれば対象
-        if (IsInsideDeleteArea(info.pos, ENEMY_AREA_RADIUS, ENEMY_AREA_RADIUS)) return true;
+        if (IsInsideDeleteArea(info.pos, ENEMY_AREA_RADIUS, ENEMY_AREA_RADIUS)
+            && IsInsideDeleteHeight(info.pos.y - ENEMY_AREA_RADIUS, info.pos.y + ENEMY_AREA_RADIUS)) return true;
 
         // 出ている敵がいれば、今の位置でも調べる
         if (info.pEnemy != nullptr && !info.pEnemy->IsDead())
         {
-            return IsInsideDeleteArea(*info.pEnemy->GetPosition(), ENEMY_AREA_RADIUS, ENEMY_AREA_RADIUS);
+            const D3DXVECTOR3 enemyPos = *info.pEnemy->GetPosition();		// 敵の今の位置
+            return IsInsideDeleteArea(enemyPos, ENEMY_AREA_RADIUS, ENEMY_AREA_RADIUS)
+                && IsInsideDeleteHeight(enemyPos.y - ENEMY_AREA_RADIUS, enemyPos.y + ENEMY_AREA_RADIUS);
         }
         return false;
     };
@@ -1191,7 +1302,7 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
             const D3DXVECTOR2 size = pCube->GetSize();
 
             // 削除範囲に重なっている箱オブジェクトを解放する
-            if (IsInsideDeleteArea(*pPos, size.x, size.y))
+            if (IsInsideDeleteArea(*pPos, size.x, size.y) && IsInsideDeleteHeight(pCube))
             {
                 pCube->Uninit();
                 m_vpCube.erase(m_vpCube.begin() + i);
@@ -1236,7 +1347,7 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
             }
 
             // 削除範囲に重なっている球オブジェクトを解放する
-            if (IsInsideDeleteArea(*pPos, radius, radius))
+            if (IsInsideDeleteArea(*pPos, radius, radius) && IsInsideDeleteHeight(pPos->y - radius, pPos->y + radius))
             {
                 pBall->Uninit();
                 m_vpBall.erase(m_vpBall.begin() + i);
@@ -1253,7 +1364,8 @@ bool CProp::UpdateDeleteMode(CPlayer* pPlayer, CInputKeyboard* pKey)
             for (int i = static_cast<int>(pFixed->size()) - 1; i >= 0; --i)
             {
                 // 削除範囲に入っているアイテムだけ、実体ごと配置から外す (保存もされなくなる)
-                if (IsInsideDeleteArea((*pFixed)[i].pos, ITEM_AREA_RADIUS, ITEM_AREA_RADIUS))
+                if (IsInsideDeleteArea((*pFixed)[i].pos, ITEM_AREA_RADIUS, ITEM_AREA_RADIUS)
+                && IsInsideDeleteHeight((*pFixed)[i].pos.y - ITEM_AREA_RADIUS, (*pFixed)[i].pos.y + ITEM_AREA_RADIUS))
                 {
                     pItemManager->RemoveFixed(i);
                 }
@@ -1595,35 +1707,70 @@ void CProp::UpdateEnemySetting(CInputKeyboard* pKey)
 }
 
 //==================================================================================
-// 花弁のバウンドの強さの設定を更新する
-// A/Dで強さを変える (Shift中は細かく)。Enterで置き、Qで位置決めに戻る
+// 花弁のパラメータ設定を更新する
+// W/Sで項目を選び、A/Dで値を変える (Shift中は細かく)。Enterで花弁とアイテムを置き、Qで位置決めに戻る
 //==================================================================================
-void CProp::UpdatePetalSetting(CInputKeyboard* pKey)
+void CProp::UpdatePetalSetting(CInputKeyboard* pKey, CPlayer* pPlayer)
 {
     CDebugProc* pDebug = CManager::GetManager()->GetDebugProc();
 
-    // A/Dで強さを変える
+    // W/Sで項目を選ぶ (端まで行ったら反対側へ回る)
+    if (pKey->GetTrigger(DIK_W))
+    {
+        m_nPetalSettingCursor = (m_nPetalSettingCursor + PETAL_SETTING_MAX - 1) % PETAL_SETTING_MAX;
+    }
+    else if (pKey->GetTrigger(DIK_S))
+    {
+        m_nPetalSettingCursor = (m_nPetalSettingCursor + 1) % PETAL_SETTING_MAX;
+    }
+
+    // A/Dで選んでいる項目の値を変える
     const int nDir = static_cast<int>(pKey->GetTrigger(DIK_D)) - static_cast<int>(pKey->GetTrigger(DIK_A));
     const bool bFine = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);	// Shift中は細かく変える
 
     // 入力があったときだけ値を変える
     if (nDir != 0)
     {
-        m_fPetalPower += (bFine ? PETAL_POWER_STEP_FINE : PETAL_POWER_STEP) * nDir;
-
-        // 小数の誤差がたまらないよう、0.1刻みにそろえる
-        m_fPetalPower = floorf(m_fPetalPower * 10.0f + 0.5f) / 10.0f;
-
-        // 最小より小さくなったら最小にする
-        if (m_fPetalPower < PETAL_POWER_MIN)
+        switch (m_nPetalSettingCursor)
         {
-            m_fPetalPower = PETAL_POWER_MIN;
+        case PETAL_SETTING_POWER:
+            // バウンドの強さを変える
+            m_fPetalPower += (bFine ? PETAL_POWER_STEP_FINE : PETAL_POWER_STEP) * nDir;
+
+            // 小数の誤差がたまらないよう、0.1刻みにそろえる
+            m_fPetalPower = floorf(m_fPetalPower * 10.0f + 0.5f) / 10.0f;
+
+            // 最小より小さくなったら最小にする
+            if (m_fPetalPower < PETAL_POWER_MIN)
+            {
+                m_fPetalPower = PETAL_POWER_MIN;
+            }
+            break;
+
+        case PETAL_SETTING_ITEM:
+            // アイテムの間隔を変える
+            m_fPetalItemInterval += (bFine ? PETAL_ITEM_STEP_FINE : PETAL_ITEM_STEP) * nDir;
+
+            // 最小より小さいとき、増やしたなら最小に、減らしたなら0 (置かない) にする
+            if (m_fPetalItemInterval < PETAL_ITEM_MIN)
+            {
+                m_fPetalItemInterval = (nDir > 0) ? PETAL_ITEM_MIN : 0.0f;
+            }
+            break;
+
+        default:
+            break;
         }
     }
 
-    // 操作説明と今の強さを表示する
-    pDebug->PrintDebug("[設置] 花弁の強さ設定：A/D 強さの変更(Shiftで細かく)、Enter 配置、Q 位置決めに戻る\n");
-    pDebug->PrintDebug("> バウンドの強さ : %.1f (初期値 %.1f)\n", m_fPetalPower, PETAL_BOUNCE_POWER);
+    // 変えた値で、予測線とアイテムを置く位置を計算し直す
+    UpdatePetalLine(pPlayer);
+
+    // 項目と今の値を表示する (選んでいる項目に > を付ける)
+    pDebug->PrintDebug("[設置] 花弁のパラメータ設定：W/S 項目選択、A/D 値の変更(Shiftで細かく)、Enter 配置、Q 位置決めに戻る\n");
+    pDebug->PrintDebug("%s バウンドの強さ : %.1f (初期値 %.1f)\n", (m_nPetalSettingCursor == PETAL_SETTING_POWER) ? ">" : " ", m_fPetalPower, PETAL_BOUNCE_POWER);
+    pDebug->PrintDebug("%s アイテムの間隔 : %.1f%s\n", (m_nPetalSettingCursor == PETAL_SETTING_ITEM) ? ">" : " ", m_fPetalItemInterval,
+        (m_fPetalItemInterval > 0.0f) ? "" : " (置かない)");
     pDebug->PrintDebug("[プレビュー] POS X:%.1f Y:%.1f Z:%.1f  ROT X:%.3f Y:%.3f Z:%.3f\n",
         m_PlacementPos.x, m_PlacementPos.y, m_PlacementPos.z, m_PlacementRot.x, m_PlacementRot.y, m_PlacementRot.z);
 
@@ -1634,12 +1781,182 @@ void CProp::UpdatePetalSetting(CInputKeyboard* pKey)
         return;
     }
 
-    // Enterで今の強さの花弁を置き、続けて次の位置を決められるようにする (強さは次も同じ値から始める)
+    // Enterで今の強さの花弁を置き、続けて次の位置を決められるようにする (値は次も同じものから始める)
     if (pKey->GetTrigger(DIK_RETURN))
     {
-        CreateModelByIndex(m_nPlacementModelIndex, m_PlacementPos, m_PlacementRot, m_fPetalPower);
+        CItemManager* pItemManager = GetItemManager();		// アイテムの配置先
+
+        // 花弁を置けて、アイテムマネージャーもあるときだけ、線の上にアイテムを並べる
+        if (CreateModelByIndex(m_nPlacementModelIndex, m_PlacementPos, m_PlacementRot, m_fPetalPower) && pItemManager != nullptr)
+        {
+            for (size_t i = 0; i < m_vPetalItemPos.size(); ++i)
+            {
+                pItemManager->AddFixed(m_vPetalItemPos[i]);
+            }
+        }
+
         m_bPetalSetting = false;
     }
+}
+
+//==================================================================================
+// 予測線の上に、一定間隔でアイテムを置く位置を求める
+//==================================================================================
+void CProp::CalcPetalItemPos(const std::vector<D3DXVECTOR3>& vPoint)
+{
+    // 前に求めた位置を消す
+    m_vPetalItemPos.clear();
+
+    // 間隔が0なら置かない
+    if (m_fPetalItemInterval <= 0.0f) return;
+
+    // 置いた位置どうしの近さの限界 (真上に飛ぶ花弁で、上りと下りのアイテムが重ならないように)
+    const float fNear = m_fPetalItemInterval * PETAL_ITEM_NEAR_RATE;
+    float fRest = m_fPetalItemInterval;		// 次のアイテムまでの残りの長さ (花弁から1つ分離れたところから始める)
+
+    // 線を端から順番にたどる
+    for (size_t i = 1; i < vPoint.size(); ++i)
+    {
+        const D3DXVECTOR3 vec = vPoint[i] - vPoint[i - 1];		// この区間の向きと長さ
+        const float fLength = D3DXVec3Length(&vec);				// この区間の長さ
+        float fDist = fRest;									// 区間の始まりから次のアイテムまでの長さ
+
+        // この区間の中に入るだけ置く
+        for (; fDist <= fLength; fDist += m_fPetalItemInterval)
+        {
+            // fDistは0より大きいので、ここに来るときfLengthが0になることはない
+            const D3DXVECTOR3 itemPos = vPoint[i - 1] + vec * (fDist / fLength);		// アイテムを置く位置
+            bool bNear = false;		// もう置いた位置に近すぎるか
+
+            // もう置いた位置と近すぎないか調べる
+            for (size_t nCnt = 0; nCnt < m_vPetalItemPos.size() && !bNear; ++nCnt)
+            {
+                const D3DXVECTOR3 diff = itemPos - m_vPetalItemPos[nCnt];		// 置いた位置からの差
+                bNear = (D3DXVec3Length(&diff) < fNear);
+            }
+
+            // 近すぎなければ置く位置に加える
+            if (!bNear) m_vPetalItemPos.push_back(itemPos);
+        }
+
+        // 余った長さを次の区間へ引き継ぐ
+        fRest = fDist - fLength;
+    }
+}
+
+//==================================================================================
+// 花弁の飛び先の予測線を隠す
+//==================================================================================
+void CProp::HidePetalLine(void)
+{
+    // 線がなければ何もしない
+    if (m_pPetalLine == nullptr) return;
+
+    // 別の処理で破棄されていたら、参照だけ外す
+    if (m_pPetalLine->IsDead())
+    {
+        m_pPetalLine = nullptr;
+        return;
+    }
+
+    m_pPetalLine->Hide();
+}
+
+//==================================================================================
+// 花弁の飛び先を計算して、予測線を表示する
+// (止まっているプレイヤーが、平らな面の真ん中から飛んだときの動き)
+//==================================================================================
+void CProp::UpdatePetalLine(CPlayer* pPlayer)
+{
+    // 前のフレームのアイテムの位置を残さない
+    m_vPetalItemPos.clear();
+
+    // プレイヤーがいなければ、大きさが分からないので出さない
+    if (pPlayer == nullptr) return;
+
+    const PROP_MODEL_INFO& info = m_vModelInfo[m_nPlacementModelIndex];		// 選んでいる花弁の定義
+    const float fRadius = pPlayer->GetRadius();								// プレイヤーの半径
+
+    // 花弁の上方向を求める (実際に飛ぶ方向と同じ求め方)
+    D3DXMATRIX mtxRot;							// 花弁の回転
+    D3DXVECTOR3 dir(0.0f, 1.0f, 0.0f);			// 飛ぶ方向
+    D3DXMatrixRotationYawPitchRoll(&mtxRot, m_PlacementRot.y, m_PlacementRot.x, m_PlacementRot.z);
+    D3DXVec3TransformNormal(&dir, &dir, &mtxRot);
+    D3DXVec3Normalize(&dir, &dir);
+
+    // 平らな面の真ん中にいるプレイヤーの中心から始める
+    D3DXVECTOR3 pos = m_PlacementPos + dir * (info.slope.y + fRadius);		// 計算中の位置
+    float fMoveY = dir.y * m_fPetalPower;									// 縦の勢い
+    D3DXVECTOR3 launch = D3DXVECTOR3(dir.x, 0.0f, dir.z) * m_fPetalPower;	// 横の勢い
+    bool bLanding = false;													// 前のフレームで着地していたか
+    std::vector<D3DXVECTOR3> vPoint(1, pos);								// 線の点
+
+    //--- 着地して横の勢いがなくなるまで、1フレームずつ進める ---//
+    for (int nCnt = 0; nCnt < PETAL_LINE_FRAME; nCnt++)
+    {
+        const D3DXVECTOR3 posOld = pos;		// 動かす前の位置
+
+        // プレイヤーと同じ動きで1フレーム進める
+        CPlayer::StepLaunch(&pos, &fMoveY, &launch, bLanding);
+        bLanding = false;
+
+        // 箱に当たったら押し戻す (上に乗ったら着地)
+        for (size_t i = 0; i < m_vpCube.size(); ++i)
+        {
+            CCubeObject* pCube = m_vpCube[i];		// 調べる箱
+
+            // 破棄済みは飛ばす。花弁は箱の判定を使わないので、ほかの花弁も飛ばす
+            if (pCube == nullptr || pCube->IsDead() || dynamic_cast<CPetal*>(pCube) != nullptr) continue;
+
+            bool bCubeLand = false;		// 箱の上に乗ったか
+            pCube->CubeCollision(&pos, posOld, fRadius, fRadius, &bCubeLand);
+            if (bCubeLand) bLanding = true;
+        }
+
+        // 球に当たったら押し戻す
+        for (size_t i = 0; i < m_vpBall.size(); ++i)
+        {
+            // 破棄済みは飛ばす
+            if (m_vpBall[i] == nullptr || m_vpBall[i]->IsDead()) continue;
+
+            m_vpBall[i]->BallCollision(&pos, fRadius);
+        }
+
+        // 床に乗ったら着地
+        for (size_t i = 0; i < m_vpField.size(); ++i)
+        {
+            // 破棄済みは飛ばす
+            if (m_vpField[i] == nullptr || m_vpField[i]->IsDead()) continue;
+
+            if (m_vpField[i]->Collision(&pos, posOld, fRadius)) bLanding = true;
+        }
+
+        vPoint.push_back(pos);
+
+        // 着地して横の勢いもなくなったら終わり
+        if (bLanding && launch == NULL_D3DXVECTOR3) break;
+
+        // 床のないところへ落ちたら、そこで終わり
+        if (pos.y <= PETAL_LINE_BOTTOM) break;
+    }
+
+    // 破棄されていたら参照を外して作り直し、初めてなら作る
+    HidePetalLine();
+    if (m_pPetalLine == nullptr)
+    {
+        m_pPetalLine = CPetalLine::Create();
+    }
+
+    // 線の上に並べるアイテムの位置を求める
+    CalcPetalItemPos(vPoint);
+
+    // 計算した点で、線とアイテムの印を表示する
+    m_pPetalLine->SetLine(vPoint, m_vPetalItemPos, bLanding, fRadius);
+
+    // 飛ぶ距離を表示する
+    const D3DXVECTOR3 diff = vPoint.back() - vPoint.front();		// 飛び始めから終わりまで
+    CManager::GetManager()->GetDebugProc()->PrintDebug("[予測線] 横の飛距離:%.1f  到着点 X:%.1f Y:%.1f Z:%.1f%s  アイテム:%d個\n",
+        sqrtf(diff.x * diff.x + diff.z * diff.z), pos.x, pos.y, pos.z, bLanding ? "" : " (着地する場所なし)", static_cast<int>(m_vPetalItemPos.size()));
 }
 
 //==================================================================================
@@ -1659,7 +1976,7 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
     }
     else
     {
-        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASDカーソル移動、Q/E範囲縮小・拡大、Enter追加・解除、6で変形（選択中は半透明）\n", selectedModelCount);
+        pDebug->PrintDebug("[設置] 複数選択モード：選択数=%d、WASD/Space/Ctrl範囲移動、Q/E範囲縮小・拡大、R/F高さを増やす・減らす(Shiftで速く)、Enter追加・解除、6で変形（選択中は半透明）\n", selectedModelCount);
     }
 
     const bool anyShift = pKey->GetPress(DIK_LSHIFT) || pKey->GetPress(DIK_RSHIFT);	// どちらかのShiftが押されているか (回転・拡縮用)
@@ -1685,6 +2002,11 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
         m_PlacementPos.x += moveSpeed * moveX;
         m_PlacementPos.z += moveSpeed * moveZ;
 
+        // Space/Ctrlで選択範囲を上下に動かす
+        const bool moveUp = snapMove ? pKey->GetTrigger(DIK_SPACE) : pKey->GetPress(DIK_SPACE);
+        const bool moveDown = snapMove ? pKey->GetTrigger(DIK_LCONTROL) : pKey->GetPress(DIK_LCONTROL);
+        m_PlacementPos.y += moveSpeed * (static_cast<int>(moveUp) - static_cast<int>(moveDown));
+
         // Q/Eで選択範囲を縮小・拡大する (Shift中は速く変える)
         const bool shrinkArea = pKey->GetPress(DIK_Q);
         const bool growArea = pKey->GetPress(DIK_E);
@@ -1698,6 +2020,9 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
             // 範囲の大きさを変えて、ポリゴンを作り直す
             ResizeSelectArea(m_fAreaHalfSize + resizeAmount * resizeDir);
         }
+
+        // 範囲の高さを変えて、水色の箱を出す
+        UpdateAreaBox(pKey, D3DXCOLOR(0.0f, 0.8f, 1.0f, 1.0f));
 
         // 選択ポリゴンを現在の選択位置に合わせる。
         if (m_pDeletePreview != nullptr && !m_pDeletePreview->IsDead())
@@ -1723,7 +2048,7 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
 
             const D3DXVECTOR2 size = pCube->GetSize();
             // 選択ポリゴンと重ならないモデルは対象から外す。
-            if (!IsInsideDeleteArea(*pPos, size.x, size.y)) continue;
+            if (!IsInsideDeleteArea(*pPos, size.x, size.y) || !IsInsideDeleteHeight(pCube)) continue;
 
             // Enterが押されたとき、重なっている立方体モデルを選択リストへ登録する。
             const std::vector<CCubeObject*>::iterator selectedCube = std::find(m_vSelectedCube.begin(), m_vSelectedCube.end(), pCube);
@@ -1767,7 +2092,7 @@ bool CProp::UpdateSelectMode(CInputKeyboard* pKey)
             }
 
             // 選択ポリゴンと重ならない球モデルは対象から外す。
-            if (!IsInsideDeleteArea(*pPos, radius, radius)) continue;
+            if (!IsInsideDeleteArea(*pPos, radius, radius) || !IsInsideDeleteHeight(pPos->y - radius, pPos->y + radius)) continue;
 
             // Enterが押されたとき、重なっている球モデルを選択リストへ登録する。
             const std::vector<CBallObject*>::iterator selectedBall = std::find(m_vSelectedBall.begin(), m_vSelectedBall.end(), pBall);
@@ -2042,6 +2367,9 @@ bool CProp::ChangePlaceMode(PLACE_MODE next, CPlayer* pPlayer)
         m_vSelectedBall.clear();
         RestoreDeleteHighlights();
         ReleaseDeletePreview();
+
+        // 選択範囲を上げていても、次のモードは地面の高さから始める
+        m_PlacementPos.y = 0.0f;
         break;
 
     case PLACE_DELETE:
@@ -2049,6 +2377,9 @@ bool CProp::ChangePlaceMode(PLACE_MODE next, CPlayer* pPlayer)
         m_bDebugDelete = false;
         ReleaseDeletePreview();
         RestoreDeleteHighlights();
+
+        // 削除範囲を上げていても、次のモードは地面の高さから始める
+        m_PlacementPos.y = 0.0f;
         break;
 
     default:
@@ -2145,6 +2476,12 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
 
     // キーボード入力を取得できない場合は、このフレームの処理を中断する。
     if (pKey == nullptr) return false;
+
+    // 予測線はいったん隠し、花弁を置いている間だけ下で出し直す
+    HidePetalLine();
+
+    // 範囲の箱もいったん隠し、削除・複数選択で範囲を動かしている間だけ出し直す
+    HideDeleteBox();
 
     // F2を押したときだけ、配置モードの開始と終了を切り替える。
     if (pKey->GetTrigger(DIK_F2))
@@ -2287,7 +2624,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     // 花弁のバウンドの強さを設定中は、そちらだけ更新する
     if (m_bPetalSetting)
     {
-        UpdatePetalSetting(pKey);
+        UpdatePetalSetting(pKey, pPlayer);
         return true;
     }
 
@@ -2354,6 +2691,7 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
         if (bPetal)
         {
             m_bPetalSetting = true;
+            m_nPetalSettingCursor = PETAL_SETTING_POWER;
         }
         // 花弁以外は、そのまま置く
         else
@@ -2367,7 +2705,10 @@ bool CProp::DebugPlacement(CPlayer* pPlayer)
     // 花弁を選んでいるときは、Enterで強さの設定へ移ることと、今の強さを出す
     if (bPetal)
     {
-        pDebug->PrintDebug("[花弁] バウンドの強さ:%.1f (Enter で強さの設定へ)\n", m_fPetalPower);
+        pDebug->PrintDebug("[花弁] バウンドの強さ:%.1f  アイテムの間隔:%.1f (Enter でパラメータ設定へ)\n", m_fPetalPower, m_fPetalItemInterval);
+
+        // 今の位置・向き・強さで予測線を出す
+        UpdatePetalLine(pPlayer);
     }
 
     return true;
